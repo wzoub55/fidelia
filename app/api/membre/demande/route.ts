@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { rpcValue } from '@/lib/db'
+import { inTransaction, rpcValue } from '@/lib/db'
 import { hash, memberCookie, memberCookieOptions, publicShop, signMember } from '@/lib/public'
 import { sendRecovery, sendWelcome } from '@/lib/members'
 
@@ -9,7 +9,9 @@ export async function POST(request: NextRequest) {
   const form = await request.formData().catch(() => null)
   const slug = z.string().regex(/^[a-z0-9-]{2,80}$/).safeParse(form?.get('slug'))
   if (!slug.success || !form || request.headers.get('sec-fetch-site') === 'cross-site') return new NextResponse('Requête invalide', { status: 400 })
-  const redirect = (path: string) => NextResponse.redirect(new URL(path, request.url), 303)
+  const redirect = (path: string) => request.headers.get('accept') === 'application/json'
+    ? NextResponse.json({ location: path }, { headers: { 'Cache-Control': 'no-store' } })
+    : NextResponse.redirect(new URL(path, request.url), 303)
   const recover = form.get('mode') === 'recover'
   const ref = optional(form.get('ref'))
   const back = '/inscription/' + slug.data + '?' + (recover ? 'mode=recuperer&' : '') + (/^[a-z0-9]{8}$/.test(ref) ? 'parrain=' + ref + '&' : '')
@@ -27,28 +29,39 @@ export async function POST(request: NextRequest) {
   // Anti-robots : champ piège invisible, délai minimal de saisie et plafond par adresse IP.
   const elapsed = Date.now() - Number(form.get('t'))
   const ip = (request.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'local'
-  if (optional(form.get('website')) || !(elapsed > 1500)) return redirect('/carte/e-mail')
+  if (optional(form.get('website'))) return redirect('/carte/e-mail')
+  if (!(elapsed > 1500)) return redirect(back + 'error=busy')
   try {
     const shop = await publicShop(slug.data)
     if (!shop) return new NextResponse('Établissement introuvable', { status: 404 })
     if (!process.env.MEMBER_SIGNING_SECRET) return redirect(back + 'error=service')
     // Plafond partagé : 10 demandes par adresse IP et par quart d’heure.
-    if (!(await rpcValue<boolean>('fidelia_rate', { p_key: 'enroll:' + ip, p_limit: 10, p_seconds: 900 }))) return redirect('/carte/e-mail')
+    if (!(await rpcValue<boolean>('fidelia_rate', { p_key: 'enroll:' + ip, p_limit: 10, p_seconds: 900 }))) return redirect(back + 'error=busy')
     const recipient = hash(address.data)
-    if (!(await rpcValue<boolean>('fidelia_rate', { p_key: 'enroll-recipient:' + recipient, p_limit: 5, p_seconds: 3600 }))) return redirect('/carte/e-mail')
+    if (!(await rpcValue<boolean>('fidelia_rate', { p_key: 'enroll-recipient:' + recipient, p_limit: 5, p_seconds: 3600 }))) return redirect(back + 'error=busy')
     if (enrollment?.data) {
       // Carte immédiate : le client l’ajoute à son Wallet devant le comptoir. L’e-mail confirme l’adresse ensuite.
-      const id = await rpcValue<string>('fidelia_enroll', { p_shop: shop.id, p_email: address.data, p_enrollment: enrollment.data })
+      const source = optional(form.get('voisin'))
+      const id = await inTransaction(async client => {
+        const created = await rpcValue<string>('fidelia_enroll', { p_shop: shop.id, p_email: address.data, p_enrollment: enrollment.data }, client)
+        if (created && /^[a-z0-9-]{2,80}$/.test(source)) {
+          await client.query(`update fidelia.cards c set source_shop=s.id from fidelia.shops s
+            where c.id=$1 and c.shop_id=$2 and s.slug=$3 and not s.suspended and exists (
+              select 1 from fidelia.partnerships p where p.accepted_at is not null
+              and ((p.requester=c.shop_id and p.target=s.id) or (p.target=c.shop_id and p.requester=s.id)))`, [created, shop.id, source])
+        }
+        return created
+      })
       if (id) {
-        await sendWelcome(shop, address.data, enrollment.data.first).catch(error => console.error(error))
-        const response = redirect('/carte/' + id + '?bienvenue=1')
+        const mailed = await sendWelcome(shop, address.data, enrollment.data.first).then(() => true).catch(() => false)
+        const response = redirect('/carte/' + id + '?bienvenue=1' + (mailed ? '' : '&courriel=indisponible'))
         response.cookies.set(memberCookie(id), await signMember(id, 'card', '180d'), memberCookieOptions(request))
         return response
       }
     }
     // Adresse déjà inscrite ou récupération : on n’indique jamais si une carte existe.
-    await sendRecovery(shop, address.data).catch(error => console.error(error))
-    return redirect('/carte/e-mail')
+    await sendRecovery(shop, address.data).catch(() => console.error('rudia.recovery_mail_failed'))
+    return redirect('/carte/e-mail?commerce=' + encodeURIComponent(shop.slug))
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('Inscriptions temporairement')) return redirect(back + 'error=busy')
     if (error instanceof Error && error.message.startsWith('Abonnement requis')) return redirect(back + 'error=full')

@@ -29,9 +29,24 @@ Renseignez les variables d’exécution dans Coolify à partir de `.env.example`
 Après le lancement, vérifiez `https://rudia.yuky.fr/api/health` et `https://rudia.yuky.fr/aide`.
 Le contrôle de démarrage Docker utilise `/api/health?probe=readiness`. Le contrôle public `/api/health` renvoie 503 si un certificat Wallet configuré est invalide, expiré ou expire dans les 30 jours, ou si une tâche Wallet a atteint huit tentatives. Raccordez ce contrôle à la supervision externe. Après correction, la vue Administration permet de relancer les tâches Wallet en échec. Passez `GOOGLE_WALLET_PUBLISHED` à `true` après l’accord de publication de Google.
 
-## Sauvegardes
+## Sauvegardes et reprise
 
-Installez un `pg_dump` compatible avec la version de PostgreSQL sur le serveur de sauvegarde. Chargez la configuration de production, indiquez un emplacement privé hors dépôt avec `RUDIA_BACKUP_DIR`, puis planifiez `npm run db:backup`. Installez aussi `pg_restore` et AWS CLI. Configurez `RUDIA_BACKUP_S3_URI=s3://<bucket-prive>/<prefixe>`, ainsi que `RUDIA_BACKUP_S3_ENDPOINT` pour un fournisseur compatible S3. Utilisez des identifiants dédiés au préfixe de sauvegarde, distinct du stockage des logos, et activez le chiffrement et la rétention côté fournisseur. Le script vérifie le catalogue de l’archive puis la copie vers le stockage distant. Si le transfert échoue, la copie locale est conservée et le script renvoie un échec. L’option `--local-only` produit uniquement la copie locale. Planifiez un exercice de restauration autorisé à partir d’une archive téléchargée, sur une destination de reprise isolée. Vérifiez le schéma, la liste des migrations et les totaux attendus après restauration.
+Le service Compose `recovery` sauvegarde les schémas PostgreSQL `fidelia` et `fidelia_private` du projet chaque jour à 02 h UTC (`BACKUP_HOUR_UTC`). Il rattrape un cycle manqué au démarrage et retente après une heure en cas d’échec. En mode Coolify Dockerfile seul, déployer ce service séparément avec sa configuration et son volume. Utiliser une seule instance. L’image de reprise utilise PostgreSQL 16 comme la production actuelle.
+
+Chaque cycle prend un instantané en lecture seule, téléverse l’archive et son manifeste dans le bucket R2 configuré sous `backups/rudia/<id>/`, puis les télécharge. Il vérifie SHA-256, restaure dans un cluster temporaire isolé et compare tables, migrations et totaux des commerces, cartes, mouvements et livraisons. Le reçu `receipt.json` confirme le succès. La sonde du service signale un échec après 26 heures sans cycle réussi. Raccorder cette sonde à la supervision de l’hôte. Vérifier dans Cloudflare que le bucket reste privé, y compris les domaines publics, et définir la durée de conservation pour le seul préfixe des sauvegardes. Le script conserve les archives distantes.
+
+Pour refaire un exercice depuis le service, utiliser `docker compose exec recovery node scripts/recovery.mjs drill ID`. Pour un nouveau point de reprise immédiat, utiliser `cycle` à la place de `drill ID`. Sur un poste équipé de PostgreSQL, utiliser `npm run db:recovery -- drill ID`. La variable facultative `RUDIA_PG_BIN` désigne le dossier des outils. Pour une reprise réelle, préparer une destination de production vide, utiliser des outils compatibles avec la version ayant écrit l’archive, rétablir les rôles, propriétaires et privilèges de production, vérifier les objets et totaux avant de changer la connexion. Les logos R2, variables Coolify, certificats Wallet et secrets ont un cycle de conservation séparé.
+
+## Programmer et lever une maintenance
+
+La commande se lance dans le conteneur applicatif avec le volume persistant `rudia_maintenance`. Remplacer DÉBUT et FIN par deux dates ISO futures avec leur décalage horaire explicite.
+
+1. Depuis l’hôte, exécuter `docker compose exec app node scripts/maintenance.mjs plan DÉBUT FIN`. Dans le terminal du service Coolify, exécuter simplement `node scripts/maintenance.mjs plan DÉBUT FIN`. Conserver l’identifiant affiché. La commande `status` affiche le créneau enregistré. Avant le début, `cancel ID` permet de l’annuler.
+2. À l’heure de début, contrôler une page et un appel API. Les deux doivent renvoyer HTTP 503 avec `Retry-After`. Le planificateur et les webhooks reçoivent aussi 503. La sonde de disponibilité `/api/health?probe=readiness` reste accessible. Attendre la fin des opérations déjà engagées et suspendre les autres producteurs qui écrivent directement en base.
+3. Prendre un point de reprise pendant la suspension, conserver son reçu et la révision déployée. Effectuer les migrations autorisées, exécuter `node scripts/production.mjs` dans la nouvelle version et vérifier la sonde de disponibilité. Si un contrôle échoue, garder la maintenance active et évaluer la restauration ou le retour de version avant toute réouverture.
+4. Lorsque les contrôles réussissent, exécuter `node scripts/maintenance.mjs end ID` dans le conteneur applicatif. Vérifier le retour de la page publique, du planificateur et des webhooks. La fin prévisionnelle ne rouvre pas automatiquement le service.
+
+Pour la première livraison du mécanisme, l’ancienne version en ligne ignore le fichier de fenêtre. Si la livraison exige déjà une migration, mettre le domaine en maintenance au niveau du reverse proxy, suspendre aussi les appels internes des jobs et attendre la fin des opérations en cours. Garder cette protection jusqu’à la validation du nouveau conteneur. Lors des déploiements suivants, conserver le même volume d’une version à l’autre. Un verrou `writer.lock` résiduel après une interruption de la commande exige de vérifier qu’aucune commande de planification ne tourne avant de le retirer.
 
 ## E-mails et Wallet
 
@@ -46,4 +61,10 @@ Après démarrage de l’instance existante, installez Chromium avec `npx playwr
 
 ## Application native
 
-Le pilote web se valide d’abord sur les appareils cibles avec le domaine HTTPS, les Wallet, la caméra et la reconnexion. Les projets Capacitor, le scanner natif, la signature Android et iOS, les builds et les soumissions aux stores restent à réaliser. La PWA de caisse conserve en attente un passage sur une carte déjà ouverte dans le même onglet lors d’une coupure. La validation finale passe par le serveur après reconnexion.
+Le pilote web se valide d’abord sur les appareils cibles avec le domaine HTTPS, les Wallet, la caméra et la reconnexion. Les projets Capacitor, le scanner natif, la signature Android et iOS, les builds et les soumissions aux stores restent à réaliser. La PWA de caisse conserve en attente un passage sur une carte déjà ouverte sur cet appareil lors d’une coupure. La validation finale passe par le serveur après reconnexion.
+
+## Publication des documents de YUKY
+
+Monter un répertoire en lecture seule dans le conteneur et définir son chemin absolu dans `RUDIA_APPROVED_LEGAL_DIR`. Il accepte les quatre noms de fichier de `docs/juridique/`. Placer uniquement des textes finalisés dans ce répertoire. Les titres de niveau deux et les paragraphes en texte simple sont pris en charge. L’application propose le contact du support lorsqu’un document manque. La recette doit contrôler le contenu affiché sur les quatre pages.
+
+La liste explicite `RUDIA_ADMIN_EMAILS` détermine les administrateurs à chaque requête de l’équipe. Pour révoquer le dernier administrateur configuré, conserver la variable définie avec une valeur vide. Vérifier les droits du compte sortant lors de sa prochaine requête.

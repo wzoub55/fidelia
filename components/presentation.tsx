@@ -7,7 +7,12 @@ import { euros, movementLabels, type Dashboard, type Insights as InsightsData, t
 export function initials(first: string, last = '') { return ((first[0] ?? '') + (last[0] ?? '')).toLocaleUpperCase('fr') }
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => { ref.current?.showModal() }, [])
+  useEffect(() => {
+    const dialog = ref.current
+    const opener = document.activeElement
+    dialog?.showModal()
+    return () => { dialog?.close(); if (opener instanceof HTMLElement && opener.isConnected) opener.focus() }
+  }, [])
   return <dialog className="dialog" ref={ref} aria-label={title} onCancel={event => { event.preventDefault(); onClose() }} onClick={event => { if (event.target === event.currentTarget) onClose() }}>
     <div className="dialog-inner"><div className="panel-heading"><h2>{title}</h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Fermer"><X size={20} /></button></div>{children}</div>
   </dialog>

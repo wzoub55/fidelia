@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import { configured, row, rows } from '@/lib/db'
 import { walletCard } from '@/lib/public'
-import { applePass, matchSecret, walletAvailability } from '@/lib/wallet'
+import { applePass, googleHasUsers, matchSecret, walletAvailability } from '@/lib/wallet'
 const empty = (status: number) => new Response(null, { status, headers: { 'Cache-Control': 'no-store' } })
 type Context = { params: Promise<{ parts: string[] }> }
 const passType = () => process.env.APPLE_PASS_TYPE_ID
@@ -34,6 +34,9 @@ async function handle(request: NextRequest, { params }: Context) {
     if (!card || !matchSecret(request.headers.get('authorization') ?? '', 'ApplePass ' + card.apple_token)) return empty(401)
     if (request.method === 'DELETE') {
       await rows('delete from fidelia.wallet_registrations where device_id=$1 and card_id=$2', [device, card.id])
+      if (!walletAvailability().googlePublic || !(await googleHasUsers(card.id))) {
+        await rows('update fidelia.cards set wallet_added_at=null where id=$1 and not exists(select 1 from fidelia.wallet_registrations where card_id=$1)', [card.id])
+      }
       return empty(200)
     }
     if (request.method === 'POST') {

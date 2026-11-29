@@ -21,5 +21,9 @@ export async function GET(request: Request) {
     const certificateAlert = appleCertificate !== 'valid' && appleCertificate !== 'unconfigured'
     const ok = !late && !jobsLate && !certificateAlert && !((wallet.apple || wallet.googlePublic) && walletFailed > 0)
     return Response.json({ ok, database: true, walletQueue: data?.wallet ?? 0, walletLate: late, walletFailed, jobsLate, appleCertificate }, { status: ok ? 200 : 503, headers: { 'Cache-Control': 'no-store' } })
-  } catch { return Response.json({ ok: false, database: false }, { status: 503 }) }
+  } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
+    if (code === '42703' || code === '42P01') return Response.json({ ok: false, database: true, schemaReady: false }, { status: 503 })
+    return Response.json({ ok: false, database: false }, { status: 503 })
+  }
 }

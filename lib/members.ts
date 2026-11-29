@@ -21,7 +21,8 @@ export async function memberLink(shop: string, email: string, enrollment: Record
 const brandOf = (shop: Shop) => ({ id: shop.id, name: shop.name, color: shop.color })
 export async function sendWelcome(shop: PublicShop, email: string, first: string) {
   const link = await memberLink(shop.id, email)
-  if (link) await sendEmail(email, emails.welcome(brandOf(shop), first, rule(shop.program), link.link, shop.welcome_stamps), link.key, await shopMailOptions(shop.id))
+  if (!link) throw new Error("Confirmation indisponible")
+  await sendEmail(email, emails.welcome(brandOf(shop), first, rule(shop.program), link.link, shop.welcome_stamps), link.key, await shopMailOptions(shop.id))
 }
 export async function sendRecovery(shop: PublicShop, email: string) {
   const link = await memberLink(shop.id, email)

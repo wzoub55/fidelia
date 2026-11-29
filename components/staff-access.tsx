@@ -80,7 +80,7 @@ export function StaffWelcome({ onStart, onHelp }: { onStart: () => void; onHelp:
 export function StaffHelp({ slug, support, onClose }: { slug?: string; support?: string; onClose: () => void }) {
   return <Modal title="Aide Rudia" onClose={onClose}><div className="stack">
     <details><summary>Comment inscrire mon premier client ?</summary><p className="muted">Téléchargez l’affiche depuis Programme. Le client scanne le QR, saisit son prénom et son adresse e-mail. Vous pouvez aussi créer sa carte depuis Clients ou le scanner.</p></details>
-    <details><summary>Comment valider un passage ?</summary><p className="muted">Ouvrez Scanner, lisez le QR de la carte ou saisissez son code, puis validez l’achat. En cas de coupure, la caisse garde la confirmation en attente sur cet onglet.</p></details>
+    <details><summary>Comment valider un passage ?</summary><p className="muted">Ouvrez Scanner, lisez le QR de la carte ou saisissez son code, puis validez l’achat. En cas de coupure, la caisse garde la confirmation en attente sur cet appareil pour votre compte.</p></details>
     <details><summary>Comment remettre une récompense ?</summary><p className="muted"><Gift size={16} /> Ouvrez la carte complète et choisissez « Remettre le cadeau ». Le client démarre ensuite un nouveau cycle.</p></details>
     {slug && <a className="btn outline" href={'/affiche/' + slug}>Ouvrir l’affiche d’inscription</a>}
     {support && <a className="btn outline" href={'mailto:' + support}>Contacter le support</a>}

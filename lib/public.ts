@@ -6,7 +6,7 @@ import { configured, row, rows } from './db'
 import type { Card, Program, Shop } from './model'
 import { progressLabel } from './card-rules'
 
-export type PublicShop = Shop & { program: Program }
+export type PublicShop = Shop & { program: Program; birthday_active: boolean }
 export type Partner = { name: string; slug: string; offer: string | null }
 export type WalletCard = Card & {
   archived_at: string | null; shop_id: string; scan_token: string; apple_token: string; wallet_tag: number; updated_at: string
@@ -19,7 +19,7 @@ const walletShopColumns = shopFields + ',s.logo'
 export const memberCookieOptions = (request: { nextUrl: { hostname: string } }) => ({ httpOnly: true, sameSite: 'lax' as const, secure: !['localhost', '127.0.0.1'].includes(request.nextUrl.hostname), path: '/', maxAge: 180 * 86400 })
 export async function publicShop(slug: string) {
   if (!configured() || !/^[a-z0-9-]{2,80}$/.test(slug)) return null
-  return await row<PublicShop>('select ' + shopColumns + ',to_jsonb(p) as program from fidelia.shops s join fidelia.programs p on p.shop_id=s.id and p.id=s.current_program where s.slug=$1 and not s.suspended', [slug]) ?? null
+  return await row<PublicShop>('select ' + shopColumns + ",(not s.is_demo and exists(select 1 from fidelia.automations a where a.shop_id=s.id and a.kind='birthday' and a.enabled) and fidelia_private.billing_allows(s.id,'campaign')) as birthday_active,to_jsonb(p) as program from fidelia.shops s join fidelia.programs p on p.shop_id=s.id and p.id=s.current_program where s.slug=$1 and not s.suspended", [slug]) ?? null
 }
 /** Partenaires du quartier ayant accepté le partenariat, avec leur offre aux membres. */
 export async function partners(shop: string) {

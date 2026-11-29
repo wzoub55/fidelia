@@ -1,0 +1,22 @@
+:root {
+  --rudia-brand: #6335D8;
+  --rudia-brand-hover: #5829CD;
+  --rudia-brand-soft: #F0EAFF;
+  --rudia-focus: #9F81F1;
+  --rudia-canvas: #F8F8FC;
+  --rudia-surface: #FFFFFF;
+  --rudia-text: #211B35;
+  --rudia-text-muted: #6C657D;
+  --rudia-divider: #EBE8F1;
+  --rudia-success: #166A4B;
+  --rudia-success-bg: #E7F7EF;
+  --rudia-warning: #854808;
+  --rudia-warning-bg: #FFF0E6;
+  --rudia-error: #A33136;
+  --rudia-error-bg: #FFF0EF;
+  --rudia-info: #5D4394;
+  --rudia-info-bg: #E8E0F2;
+  --rudia-on-brand: var(--rudia-surface);
+  --rudia-font: 'Plus Jakarta Sans Variable', system-ui, sans-serif;
+}
+

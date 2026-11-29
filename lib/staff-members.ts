@@ -20,13 +20,14 @@ export async function staffMemberAction(body: Record<string, unknown> & { action
   if (body.action === 'members') {
     // Liste paginée (50 par page) avec recherche et filtres ; le total est toujours affiché.
     const query = z.string().trim().max(120).default('').parse(body.query).replace(/^(?:rudia|fidelia):/i, '')
-    const filter = z.enum(['all', 'reward', 'near', 'unverified']).default('all').parse(body.filter)
+    const filter = z.enum(['all', 'reward', 'near', 'unverified', 'outsideWallet']).default('all').parse(body.filter)
     const offset = z.coerce.number().int().min(0).max(100000).default(0).parse(body.offset)
     const where = ['c.shop_id=$1']
     const params: unknown[] = [shopId]
     if (query) { params.push('%' + query.toLowerCase().replace(/[%_\\]/g, '\\$&') + '%', query.toUpperCase()); where.push(`(lower(c.first_name||' '||c.last_name) like $2 or lower(c.email) like $2 or c.code=$3)`) }
     if (filter === 'reward') where.push('c.reward_id is not null')
     if (filter === 'near') where.push('c.reward_id is null and c.count=p.threshold-1')
+    if (filter === 'outsideWallet') where.push('c.wallet_added_at is null')
     if (filter === 'unverified') where.push('c.email_verified_at is null')
     const [cards, total] = await Promise.all([
       rows<Card>(cardSql(where.join(' and ')) + ' order by c.created_at desc,c.id limit 50 offset $' + (params.length + 1), [...params, offset]),

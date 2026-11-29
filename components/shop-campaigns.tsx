@@ -11,15 +11,16 @@ const statuses: Record<string, string> = { queued: 'en attente', sending: 'en co
 type Quote = { count: number; credits: number; zones: Record<string, { people: number; segments: number; credits: number }>; skipped: number; sample: string; signature: string }
 type ScheduledCampaign = { id: string; input: { subject: string; channel: string }; run_at: string; state: string; error: string | null }
 type CampaignList = { scheduled: ScheduledCampaign[]; campaigns: { id: string; subject: string; channel: string; segment: string; created_at: string }[]; breakdown: { campaign_id: string; state: string; total: number }[]; returns: { campaign_id: string; eligible: number; returned: number }[]; credits: number; sms: boolean; email: boolean; emailApprovalPending: boolean; wallet: boolean }
-export function Campaigns({ dashboard }: { dashboard: Dashboard }) {
+export function Campaigns({ dashboard, initialSegment }: { initialSegment: string; dashboard: Dashboard }) {
   const api = useManage(dashboard.shop.id)
   const { features } = dashboard
   const [chosenChannel, setChannel] = useState('')
-  const [chosenSegment, setSegment] = useState('all')
+  const [chosenSegment, setSegment] = useState(initialSegment)
   const [text, setText] = useState('')
   const [goal, setGoal] = useState('')
   const [quote, setQuote] = useState<Quote>()
   const [overview, setOverview] = useState<CampaignList>()
+  const formRevision = useRef(0)
   const confirmation = useRef<{ key: string; input: Record<string, unknown> } | null>(null)
   const refresh = useCallback(async () => setOverview(await api.call('campaign-list')), [api.call])
   useEffect(() => { void refresh().catch(cause => api.setFeedback({ error: true, text: message(cause) })) }, [refresh, api.setFeedback])
@@ -38,9 +39,11 @@ export function Campaigns({ dashboard }: { dashboard: Dashboard }) {
       api.setFeedback({ error: true, text: 'Choisissez une date entre 5 minutes et 60 jours.' })
       return
     }
+    const revision = formRevision.current
     const input = { days: '45', ...form, channel, segment, message: text, ...(date ? { at: date.toISOString() } : {}) }
     void api.run(async () => {
       const response = await api.call('campaign-quote', input)
+      if (revision !== formRevision.current) return
       confirmation.current = { key: crypto.randomUUID(), input: { ...input, signature: response.signature } }
       setQuote(response)
     })
@@ -56,7 +59,7 @@ export function Campaigns({ dashboard }: { dashboard: Dashboard }) {
   }
   return <div className="manage-grid"><section className="panel manage-panel"><div className="panel-heading"><div><h2>Préparer un message</h2><p>{enabled.sms && overview ? overview.credits + ' crédits SMS disponibles' : 'Choisissez votre canal et votre audience'}</p></div><div className="feature-icon"><Mail size={19} /></div></div>
     {overview?.emailApprovalPending && <p className="muted small">Les campagnes e-mail seront disponibles après validation de votre établissement.</p>}
-  {api.status}{channel ? <form className="stack" onSubmit={preview} onChange={() => { setQuote(undefined); confirmation.current = null }}>
+  {api.status}{channel ? <form aria-label="Préparer un message" className="stack" onSubmit={preview} onChange={() => { formRevision.current++; setQuote(undefined); confirmation.current = null }}>
     <label>Canal<select value={channel} onChange={event => { setChannel(event.target.value); if (event.target.value !== 'wallet' && segment === 'all') setSegment('near') }}>{available.map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label>
     {channel === 'wallet' && <small className="muted"><Bell size={13} /> S’affiche sur l’écran verrouillé des clients ayant ajouté la carte. Une diffusion par jour, 300 caractères maximum.</small>}
     <label>Audience<select value={segment} onChange={event => setSegment(event.target.value)}>{Object.entries(segments).filter(([key]) => key !== 'all' || channel === 'wallet').map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label>
@@ -66,7 +69,7 @@ export function Campaigns({ dashboard }: { dashboard: Dashboard }) {
     {channel !== 'sms' && <label>Programmer l’envoi (facultatif)<input name="at" type="datetime-local" /><small className="muted">Fuseau de cet appareil · {deviceZone}</small></label>}
     {features.ai && dashboard.plan.pro && <details><summary><Sparkles size={14} /> Rédiger avec l’assistant IA <ProBadge dashboard={dashboard} /></summary><div className="stack detail-form"><label>Objectif du message<input value={goal} onChange={event => setGoal(event.target.value)} maxLength={400} placeholder="Ex. remplir le mardi après-midi, nouveau menu, fêtes de fin d’année" /></label><button type="button" className="btn outline" disabled={api.busy} onClick={draft}><Sparkles size={16} /> Proposer un message</button></div></details>}
     <div className="sticky-actions"><button className="btn primary" disabled={api.busy}>Calculer et prévisualiser <ArrowRight size={16} /></button></div></form> : <p className="muted">Aucun canal de diffusion disponible.</p>}
-  {quote && <div className="campaign-preview stack"><h3>{quote.count} destinataire{quote.count !== 1 ? 's' : ''} éligible{quote.count !== 1 ? 's' : ''}</h3>{channel === 'wallet' && <small className="muted">Seules les cartes ajoutées à Apple Wallet ou Google Wallet sont comptées.</small>}{channel === 'email' && <small className="muted">Seules les adresses confirmées par le client sont comptées.</small>}<p className="campaign-sample">{quote.sample}</p>{channel === 'sms' && <><strong>Total estimé • {quote.credits} crédits</strong>{Object.entries(quote.zones).map(([prefix, zone]) => <small key={prefix}>{prefix} · {zone.people} destinataires · {zone.segments} segments · {zone.credits} crédits</small>)}{quote.skipped > 0 && <small>{quote.skipped} numéro(s) absents ou hors zones couvertes</small>}</>}<button className="btn primary" onClick={send} disabled={api.busy || !quote.count}> {confirmation.current?.input.at ? 'Confirmer la programmation' : 'Confirmer l’envoi'}</button></div>}
+  {quote && <div className="campaign-preview stack"><p>{segments[segment]}{segment === 'absent' && ' · ' + confirmation.current?.input.days + ' jours'}</p><h3>{quote.count} destinataire{quote.count !== 1 ? 's' : ''} éligible{quote.count !== 1 ? 's' : ''}</h3>{channel === 'wallet' && <small className="muted">Seules les cartes ajoutées à Apple Wallet ou Google Wallet sont comptées.</small>}{channel === 'email' && <small className="muted">Seules les adresses confirmées par le client sont comptées.</small>}<p className="campaign-sample">{quote.sample}</p>{channel === 'sms' && <><strong>Total estimé • {quote.credits} crédits</strong>{Object.entries(quote.zones).map(([prefix, zone]) => <small key={prefix}>{prefix} · {zone.people} destinataires · {zone.segments} segments · {zone.credits} crédits</small>)}{quote.skipped > 0 && <small>{quote.skipped} numéro(s) absents ou hors zones couvertes</small>}</>}<button className="btn primary" onClick={send} disabled={api.busy || !quote.count}> {confirmation.current?.input.at ? 'Confirmer la programmation' : 'Confirmer l’envoi'}</button></div>}
   </section><section className="panel manage-panel"><div className="panel-heading"><h2>Historique des campagnes</h2><button className="text-btn" onClick={() => void api.run(refresh)}>Actualiser</button></div>
     {Boolean(overview?.scheduled.length) && <div className="stack"><h3>Campagnes programmées</h3>{overview?.scheduled.map(item => <div className="manage-item" key={item.id}>
       <div><strong>{item.input.subject}</strong><small>{dateLabel.format(new Date(item.run_at))} · {({ pending: 'Planifiée', running: 'En cours', done: 'Mise en file', failed: 'Échec', canceled: 'Annulée' })[item.state] ?? item.state}</small>{item.error && <small>{item.error}</small>}</div>

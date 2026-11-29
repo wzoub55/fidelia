@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Identité visuelle Rudia</title>
+<link rel="stylesheet" href="palette.css">
+<style>
+* { box-sizing: border-box }
+body { margin: 0; background: var(--rudia-canvas); color: var(--rudia-text); font: 16px/1.5 var(--rudia-font) }
+main { max-width: 1160px; padding: clamp(20px, 5vw, 64px); margin: auto }
+header { padding: clamp(25px, 5vw, 65px); border-radius: 24px; background: var(--rudia-brand); color: white }
+header img { display: block; width: min(100%, 410px); height: auto; margin-inline: auto }
+h1 { font-size: clamp(28px, 4vw, 48px); margin: 32px 0 }
+h2 { margin: 44px 0 16px; font-size: 25px }
+.logos, .swatches, .wallet { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)) }
+figure, .swatch { margin: 0; border: 1px solid var(--rudia-divider); border-radius: 14px; overflow: hidden; background: white }
+figure img { display: block; width: 100%; height: 160px; object-fit: contain; padding: 12px }
+.wallet img { background: var(--rudia-brand); padding: 0 }
+figcaption, .details { padding: 10px 13px; font-weight: 650 }
+figcaption a { color: var(--rudia-brand) }
+.swatch-color { min-height: 50px }
+.swatch span, .swatch code { display: block; color: var(--rudia-text-muted); font-weight: 450; font-size: 13px }
+</style>
+<main>
+<header><img src="logos/horizontal/rudia-blanc-transparent.png" alt="Rudia"></header>
+<h1>Identité visuelle</h1>
+<section>
+<h2>Logos</h2>
+<div class="logos">
+<figure><img src="logos/r-seul/rudia-violet-transparent.png" alt="R seul de Rudia"><figcaption><a href="logos/r-seul/rudia-violet-transparent.svg">R seul</a></figcaption></figure>
+<figure><img src="logos/horizontal/rudia-violet-transparent.png" alt="Logo horizontal de Rudia"><figcaption><a href="logos/horizontal/rudia-violet-transparent.svg">Logo horizontal</a></figcaption></figure>
+<figure><img src="logos/vertical/rudia-violet-transparent.png" alt="Logo vertical de Rudia"><figcaption><a href="logos/vertical/rudia-violet-transparent.svg">Logo vertical</a></figcaption></figure>
+<figure><img src="logos/logotype-seul/rudia-violet-transparent.png" alt="Logotype seul de Rudia"><figcaption><a href="logos/logotype-seul/rudia-violet-transparent.svg">Logotype seul</a></figcaption></figure>
+</div>
+</section>
+<section>
+<h2>Palette de l’application</h2>
+<div class="swatches">
+<div class="swatch"><div class="swatch-color" style="background:#6335D8"></div><div class="details">Violet principal<code>#6335D8</code><span>Liens, actions, logo</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#5829CD"></div><div class="details">Violet survol<code>#5829CD</code><span>Survol des actions principales</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#F0EAFF"></div><div class="details">Lavande<code>#F0EAFF</code><span>Sélection, fond d’accent</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#9F81F1"></div><div class="details">Violet focus<code>#9F81F1</code><span>Contour du focus sur fond blanc</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#F8F8FC"></div><div class="details">Fond<code>#F8F8FC</code><span>Arrière-plan de l’application</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#FFFFFF"></div><div class="details">Surface<code>#FFFFFF</code><span>Cartes, menus, texte sur violet</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#211B35"></div><div class="details">Encre<code>#211B35</code><span>Texte principal</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#6C657D"></div><div class="details">Texte secondaire<code>#6C657D</code><span>Libellés et détails</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#EBE8F1"></div><div class="details">Séparateur<code>#EBE8F1</code><span>Séparation visuelle légère</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#166A4B"></div><div class="details">Succès<code>#166A4B</code><span>Texte de confirmation</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#E7F7EF"></div><div class="details">Fond succès<code>#E7F7EF</code><span>Confirmation</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#854808"></div><div class="details">Avertissement<code>#854808</code><span>Texte d’un avertissement</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#FFF0E6"></div><div class="details">Fond avertissement<code>#FFF0E6</code><span>Avertissement</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#A33136"></div><div class="details">Erreur<code>#A33136</code><span>Texte d’une erreur</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#FFF0EF"></div><div class="details">Fond erreur<code>#FFF0EF</code><span>Erreur</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#5D4394"></div><div class="details">Information<code>#5D4394</code><span>Texte d’un message informatif</span></div></div>
+<div class="swatch"><div class="swatch-color" style="background:#E8E0F2"></div><div class="details">Fond information<code>#E8E0F2</code><span>Message informatif</span></div></div>
+</div>
+</section>
+<section>
+<h2>Wallet</h2>
+<div class="wallet">
+<figure><img src="wallet/google/issuer-profile.png" alt="R blanc sur violet"><figcaption><a href="wallet/google/issuer-profile.png">Profil émetteur Google</a></figcaption></figure>
+<figure><img src="wallet/apple/logo@3x.png" alt="Logo Rudia blanc"><figcaption><a href="wallet/apple/logo@3x.png">Logo du pass Apple</a></figcaption></figure>
+<figure><img src="wallet/apple/strip@3x.png" alt="Bandeau violet avec le R à droite"><figcaption><a href="wallet/apple/strip@3x.png">Bandeau du pass Apple</a></figcaption></figure>
+</div>
+</section>
+</main>
+</html>
+

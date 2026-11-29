@@ -164,7 +164,7 @@
 }
 
 @media (max-width: 365px) {
-  .nav { display: none }
+  .nav { display: flex }
   .actions > button { flex: 1 1 100% }
 }
 

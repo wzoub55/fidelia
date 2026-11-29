@@ -13,6 +13,22 @@ export function smsPack() {
   return price && Number.isInteger(credits) && credits > 0 ? { credits, price } : null
 }
 const prices = () => ({ essentiel: process.env.STRIPE_PRICE_ID, pro: process.env.STRIPE_PRO_PRICE_ID })
+export async function subscriptionPrices(): Promise<Record<string, string>> {
+  if (!process.env.STRIPE_SECRET_KEY) return {}
+  const stripe = stripeClient()
+  const result: Record<string, string> = {}
+  await Promise.all(Object.entries(prices()).map(async ([plan, id]) => {
+    if (!id) return
+    const price = await stripe.prices.retrieve(id).catch(() => null)
+    if (!price || !price.active || !price.recurring || price.unit_amount === null) return
+    const format = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: price.currency })
+    const decimals = format.resolvedOptions().maximumFractionDigits ?? 2
+    const amount = format.format(price.unit_amount / 10 ** decimals)
+    const periods: Record<string, string> = { day: 'jour', week: 'semaine', month: 'mois', year: 'an' }
+    result[plan] = amount + (price.tax_behavior === 'exclusive' ? ' HT' : '') + ' / ' + price.recurring.interval_count + ' ' + (periods[price.recurring.interval] ?? price.recurring.interval)
+  }))
+  return result
+}
 /** La formule Pro n’est exigée que lorsqu’un tarif Pro est configuré. */
 export const proRequired = () => Boolean(process.env.STRIPE_PRO_PRICE_ID)
 
@@ -31,7 +47,7 @@ export async function billingAction(shop: string, email: string, action: string,
   const current = await row<{ customer: string | null; subscription: string | null; status: string; paid_until: string | null; sms_credits: number; cancel_at_period_end: boolean; plan: string }>('select * from fidelia.billing where shop_id=$1', [shop])
   if (action === 'billing-status') {
     const config = await row('select grace_days,email_quota,billing_required,free_members from fidelia.shops where id=$1', [shop])
-    return { billing: current ?? null, config, enabled: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID), pro: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRO_PRICE_ID), smsPack: smsPack()?.credits, plan: await shopPlan(shop) }
+    return { prices: await subscriptionPrices(), billing: current ?? null, config, enabled: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID), pro: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRO_PRICE_ID), smsPack: smsPack()?.credits, plan: await shopPlan(shop) }
   }
   const stripe = stripeClient()
   const home = origin() + '/'

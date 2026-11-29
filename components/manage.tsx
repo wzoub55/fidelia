@@ -27,13 +27,13 @@ export function TemplateSelect({ onPick }: { onPick?: (id: string) => void }) {
   const groups = [...new Set(templates.map(item => item.category))]
   return <label>Modèle de programme<select name="template" defaultValue="salon" onChange={event => onPick?.(event.target.value)}>{groups.map(group => <optgroup key={group} label={group}>{templates.filter(item => item.category === group).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup>)}</select></label>
 }
-export function Manage({ view, dashboard, onRefresh, onClosed, onLogin }: { view: string; dashboard?: Dashboard; onRefresh: () => void; onClosed: () => void; onLogin: () => void }) {
+export function Manage({ campaignSegment, view, dashboard, onRefresh, onClosed, onLogin }: { campaignSegment: string; view: string; dashboard?: Dashboard; onRefresh: () => void; onClosed: () => void; onLogin: () => void }) {
   const [title, description] = headings[view]
   const shop = dashboard?.shop.id
   return <><div className="page-heading"><div><h1>{title}<span>.</span></h1><p>{description}</p></div>{view === 'programme' && shop && <a className="btn primary" href={'/affiche/' + dashboard.shop.slug} onClick={() => { try { localStorage.setItem('rudia-checklist-' + dashboard.shop.id + '-poster', 'on') } catch { /* stockage indisponible */ } }}><QrCode size={18} /> Affiche à imprimer</a>}</div>
     {view === 'admin' ? <Admin /> : !shop || !dashboard ? <section className="panel manage-panel"><Empty icon={Settings2} title="Ouvrir votre établissement" text="Connectez-vous pour accéder aux réglages de votre commerce." /><button className="btn primary" onClick={onLogin}>Se connecter <ArrowRight size={15} /></button></section> :
       view === 'profil' ? <ShopProfile shop={dashboard.shop} onRefresh={onRefresh} onClosed={onClosed} /> : view === 'programme' ? <Program dashboard={dashboard} onRefresh={onRefresh} /> : view === 'croissance' ? <Growth dashboard={dashboard} onRefresh={onRefresh} /> : view === 'quartier' ? <Partners shop={dashboard.shop} /> :
-      view === 'equipe' ? <Team shop={shop} me={dashboard.email} /> : view === 'campagnes' ? <><Campaigns dashboard={dashboard} /><Automations dashboard={dashboard} /></> : <Billing dashboard={dashboard} />}
+      view === 'equipe' ? <Team shop={shop} me={dashboard.email} /> : view === 'campagnes' ? <><Campaigns initialSegment={campaignSegment} dashboard={dashboard} /><Automations dashboard={dashboard} /></> : <Billing dashboard={dashboard} />}
   </>
 }
 function Program({ dashboard, onRefresh }: { dashboard: Dashboard; onRefresh: () => void }) {
@@ -129,10 +129,10 @@ function Growth({ dashboard, onRefresh }: { dashboard: Dashboard; onRefresh: () 
         <div className="sticky-actions"><button className="btn primary" disabled={api.busy}>Enregistrer <ArrowRight size={16} /></button></div>
       </form>
     </section>
-    <section className="panel manage-panel stack"><div className="panel-heading"><div><h2>Caisse connectée</h2><p>SumUp, Zettle, Square ou votre logiciel de caisse ajoutent les tampons sans scan.</p></div><div className="feature-icon"><KeyRound size={19} /></div></div>
+    <section className="panel manage-panel stack"><div className="panel-heading"><div><h2>Caisse connectée</h2><p>Votre intégrateur peut connecter votre logiciel de caisse à l’API Rudia pour valider les passages.</p></div><div className="feature-icon"><KeyRound size={19} /></div></div>
       <ProBadge dashboard={dashboard} />
       <p className="muted">{apiKey.set ? 'Une clé est active. En générer une nouvelle désactive l’ancienne.' : 'Aucune clé active.'}</p>
-      {apiKey.key && <div className="campaign-preview stack"><strong>Copiez cette clé maintenant, elle ne sera plus affichée :</strong><code className="code wrap">{apiKey.key}</code><small>POST {apiKey.endpoint}</small><small>{'{ "card": "CODE", "amount_cents": 1850, "kind": "purchase" }'}</small></div>}
+      {apiKey.key && <div className="campaign-preview stack"><strong>Copiez cette clé maintenant, elle ne sera plus affichée :</strong><code className="code wrap">{apiKey.key}</code><small>Générez une clé d’idempotence par passage et réutilisez-la uniquement pour réessayer ce passage.</small><small>POST {apiKey.endpoint}</small><small>{'{ "card": "CODE", "amount_cents": 1850, "kind": "purchase", "idempotency_key": "90ba4382-d4b9-4a77-8549-beb6cbd5bc04" }'}</small></div>}
       <button className="btn outline" disabled={api.busy} onClick={() => void api.run(async () => { const reply = await api.call('api-key'); setApiKey({ set: true, key: reply.key, endpoint: reply.endpoint }) })}><KeyRound size={16} /> Générer une clé d’API</button>
     </section>
   </div>
@@ -157,7 +157,7 @@ function Partners({ shop }: { shop: Shop }) {
     <ol className="steps-inline"><li>Envoyez votre lien au commerce voisin, ou collez le sien ci-dessous.</li><li>Le commerce accepte depuis son écran Quartier.</li><li>Chaque carte affiche l’offre de l’autre commerce.</li></ol>
     {link && <ShareLink url={link} text="Faisons découvrir nos commerces à nos clients : voici ma page Rudia pour un partenariat." />}
     {api.status}
-    {pending.length > 0 && <div className="todo">{pending.map(item => <div className="todo-row" key={item.id}><span className="todo-icon"><Store size={17} /></span><span><strong>{item.name}</strong><small>Vous propose un partenariat</small></span><button className="btn primary small-btn" disabled={api.busy} onClick={() => void api.run(() => refresh('partner-accept', { id: item.id }))}>Accepter</button></div>)}</div>}
+    {pending.length > 0 && <div className="todo">{pending.map(item => <div className="todo-row" key={item.id}><span className="todo-icon"><Store size={17} /></span><span><strong>{item.name}</strong><small>Vous propose un partenariat</small></span><button className="btn primary small-btn" disabled={api.busy} onClick={() => void api.run(() => refresh('partner-accept', { id: item.id }))}>Accepter</button><button className="text-btn" disabled={api.busy} onClick={() => void api.run(() => refresh('partner-remove', { id: item.id }))}>Refuser</button></div>)}</div>}
     {list.filter(item => item.accepted_at || item.outgoing).map(item => <div className="person-row" key={item.id}><span className="avatar"><Store size={15} /></span><div><strong>{item.name}</strong><small>{item.accepted_at ? (item.offer ? 'Offre : ' + item.offer : 'Partenaire actif') : 'En attente de sa réponse'}</small></div><button className="text-btn" disabled={api.busy} onClick={() => void api.run(() => refresh('partner-remove', { id: item.id }))}>{item.accepted_at ? 'Retirer' : 'Annuler'}</button></div>)}
     {!list.length && <Empty icon={Store} title="Aucun partenaire pour l’instant" text="Le fleuriste, la boulangerie ou le café d’à côté sont de bons premiers partenaires." />}
     {!shop.partner_offer && <p className="muted small">Pensez à définir votre propre offre pour leurs clients dans Croissance.</p>}
@@ -196,7 +196,7 @@ function Team({ shop, me }: { shop: string; me: string }) {
     <button className="btn primary" disabled={api.busy}>Envoyer l’invitation <ArrowRight size={16} /></button></form></section></div>
 }
 
-type BillingState = { billing: { status: string; customer: string | null; paid_until: string | null; sms_credits: number; cancel_at_period_end: boolean; plan: string } | null; config: { grace_days: number; email_quota: number; billing_required: boolean; free_members: number }; enabled: boolean; pro: boolean; smsPack?: number; plan: Dashboard['plan'] }
+type BillingState = { prices: Record<string, string>; billing: { status: string; customer: string | null; paid_until: string | null; sms_credits: number; cancel_at_period_end: boolean; plan: string } | null; config: { grace_days: number; email_quota: number; billing_required: boolean; free_members: number }; enabled: boolean; pro: boolean; smsPack?: number; plan: Dashboard['plan'] }
 function Billing({ dashboard }: { dashboard: Dashboard }) {
   const api = useManage(dashboard.shop.id)
   const [data, setData] = useState<BillingState>()
@@ -206,13 +206,13 @@ function Billing({ dashboard }: { dashboard: Dashboard }) {
   const subscribed = data?.billing && ['active', 'trialing', 'past_due', 'paused', 'unpaid'].includes(data.billing.status)
   const plans = [
     { id: 'gratuit', title: 'Gratuit', price: '0 €', unit: '', features: ['Jusqu’à ' + (data?.config.free_members ?? 50) + ' membres', 'Caisse, cartes Apple et Google Wallet', 'Bonus de bienvenue et parrainage'] },
-    { id: 'essentiel', title: 'Essentiel', price: '30 €', unit: 'HT / an', features: ['Membres illimités', 'Notifications Wallet gratuites', 'Campagnes e-mail et SMS', 'Statistiques de retour client'] },
-    { id: 'pro', title: 'Pro', price: data?.pro ? 'Sur abonnement' : 'Bientôt', unit: '', features: ['Relances automatiques', 'Assistant IA et heures bonus', 'Caisse connectée (API)', 'Plusieurs établissements'] },
+    { id: 'essentiel', title: 'Essentiel', price: data?.prices?.essentiel ?? 'Tarif indisponible', unit: '', features: ['Membres illimités', 'Notifications Wallet gratuites', 'Campagnes e-mail et SMS', 'Statistiques de retour client'] },
+    { id: 'pro', title: 'Pro', price: data?.prices?.pro ?? 'Bientôt', unit: '', features: ['Relances automatiques', 'Assistant IA et heures bonus', 'Caisse connectée (API)', 'Plusieurs établissements'] },
   ]
   if (dashboard.features.launchFree) return <section className="panel manage-panel stack"><h2>Lancement gratuit</h2><p>Cartes illimitées et accès aux fonctions configurées. Les campagnes SMS sont désactivées pendant le lancement.</p></section>
   return <>{api.status}<div className="manage-grid"><section className="panel manage-panel stack"><div className="block-head"><h2>Votre formule</h2><span className={'pill' + (subscribed ? ' available' : '')}>{data?.billing ? names[data.billing.status] ?? 'En attente' : 'Sans abonnement'}</span></div>
     {data?.billing?.paid_until && <p className="muted small">{data.billing.cancel_at_period_end ? 'Accès jusqu’au ' : 'Prochaine échéance le '}{new Date(data.billing.paid_until).toLocaleDateString('fr-FR')}</p>}
-    <div className="plans">{plans.map(plan => { const current = data?.plan.name === plan.id; const available = plan.id !== 'gratuit' && !subscribed && (plan.id === 'essentiel' ? data?.enabled : data?.pro); return <div className={'plan' + (current ? ' current' : '')} key={plan.id}>
+    <div className="plans">{plans.map(plan => { const current = data?.plan.name === plan.id; const available = Boolean(data?.prices[plan.id]) && !subscribed && (plan.id === 'essentiel' ? data?.enabled : data?.pro); return <div className={'plan' + (current ? ' current' : '')} key={plan.id}>
       <div className="plan-head"><strong>{plan.title}</strong><span className="plan-price">{plan.price} <small>{plan.unit}</small></span></div>
       <ul>{plan.features.map(feature => <li key={feature}><Check size={15} />{feature}</li>)}</ul>
       {current ? <span className="pill available">Formule actuelle</span> : available ? <button className="btn primary" disabled={api.busy} onClick={() => redirect('billing-checkout', plan.id)}>Passer en {plan.title} <ArrowRight size={16} /></button> : null}
@@ -242,7 +242,7 @@ function Admin() {
       void api.run(async () => { await api.call('admin-setting', { launchFree }); await reload() })
     }} /> Activer le lancement gratuit</label>}
     {admin && Object.entries(admin.integrations).map(([name, enabled]) => <span key={name} className={'pill ' + (enabled ? 'available' : '')} style={{ display: 'inline-block', margin: '0 4px 5px 0' }}>{name} · {enabled ? 'configuré' : 'à configurer'}</span>)}
-    {admin?.shops.length ? admin.shops.map(shop => <div className="manage-item" key={shop.id}><div><strong>{shop.name}</strong><small>{shop.is_demo ? 'Démonstration · ' : ''}{shop.suspended ? 'Suspendu' : 'Ouvert'} · {shop.billing ? shop.billing.status + ' · ' + shop.billing.plan : 'Formule gratuite'}</small></div><button className="btn outline" disabled={api.busy} onClick={() => void api.run(async () => { setAdmin(await api.call('admin-toggle', { shop: shop.id, suspend: !shop.suspended })) })}>{shop.suspended ? 'Réactiver' : 'Suspendre'}</button><button className="btn outline" disabled={api.busy || shop.suspended} onClick={() => void api.run(async () => {
+    {admin?.shops.length ? admin.shops.map(shop => <div className="manage-item" key={shop.id}><div><strong>{shop.name}</strong><small>{shop.is_demo ? 'Démonstration · ' : ''}{shop.suspended ? 'Suspendu' : 'Ouvert'} · {shop.billing ? shop.billing.status + ' · ' + shop.billing.plan : 'Formule gratuite'}</small></div><button className="btn outline" disabled={api.busy} onClick={() => void api.run(async () => { if (!shop.suspended && !window.confirm('Suspendre « ' + shop.name + ' » ? Son équipe perdra l’accès et les inscriptions seront fermées.')) return; setAdmin(await api.call('admin-toggle', { shop: shop.id, suspend: !shop.suspended })) })}>{shop.suspended ? 'Réactiver' : 'Suspendre'}</button><button className="btn outline" disabled={api.busy || shop.suspended} onClick={() => void api.run(async () => {
       setAdmin(await api.call('admin-email-approve', { shop: shop.id, approved: !shop.email_marketing_approved }))
     })}>{shop.email_marketing_approved ? 'Bloquer les campagnes e-mail' : 'Autoriser les campagnes e-mail'}</button></div>) : <Empty icon={Shield} title="Aucun établissement à afficher" text="Créez un commerce pour inviter son gérant." />}
   {admin && <div className="manage-item"><div><strong>Files de traitement</strong><small>Wallet · {admin.health.walletPending} en attente, {admin.health.walletRetrying} en reprise, {admin.health.walletFailed} en échec définitif</small><small>Campagnes · {admin.health.deliveryPending} en attente, {admin.health.deliveryUncertain} à rapprocher, {admin.health.deliveryFailed} échec(s) sur 24 h</small></div>{admin.health.walletFailed > 0 && <button className="btn outline" disabled={api.busy} onClick={() => {

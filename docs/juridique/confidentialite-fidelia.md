@@ -4,7 +4,7 @@ Projet à valider avant publication. Date d’entrée en vigueur [date].
 
 ## Qui traite les données
 
-Pour les comptes commerçants, la gestion du service, le support et sa sécurité, [éditeur et adresse] est responsable du traitement. Pour les données des cartes de fidélité, le commerce qui opère le programme détermine l’usage des données et Rudia fournit le service pour son compte. La page de confidentialité du programme indique le commerce concerné.
+Pour les comptes commerçants, la gestion du service, le support et sa sécurité, Wael Zoubert, entrepreneur individuel exerçant sous le nom YUKY, 200 rue de la Croix Nivert, 75015 Paris, est responsable du traitement. Pour les données des cartes de fidélité, le commerce qui opère le programme détermine l’usage des données et Rudia fournit le service pour son compte. La page de confidentialité du programme indique le commerce concerné.
 
 ## Données, usages et bases légales
 
@@ -16,7 +16,7 @@ Les cartes peuvent inclure les coordonnées, les mouvements, les récompenses, l
 
 L’éditeur et les prestataires habilités interviennent selon leurs missions d’hébergement, d’envoi, de sauvegarde et d’assistance. Les services Wallet reçoivent les informations nécessaires si le client choisit d’ajouter sa carte. [Indiquer les prestataires effectivement activés, les pays et les garanties des transferts éventuels.]
 
-[Compléter pour les comptes, cartes, consentements, journaux, support et sauvegardes les durées ou critères appliqués et leurs règles de suppression.] Les cookies de session et les informations conservées dans le navigateur permettent notamment d’ouvrir la caisse ou la carte et de reprendre une confirmation sur le même onglet.
+[Compléter pour les comptes, cartes, consentements, journaux, support et sauvegardes les durées ou critères appliqués et leurs règles de suppression.] Les cookies de session et les informations conservées dans le navigateur permettent notamment d’ouvrir la caisse ou la carte et de reprendre une confirmation sur le même appareil après reconnexion au compte de l’équipe.
 
 ## Vos droits
 

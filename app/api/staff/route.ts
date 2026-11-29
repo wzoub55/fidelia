@@ -81,8 +81,11 @@ export async function POST(request: NextRequest) {
     const actor = user.id
     const address = user.email
     const admins = (process.env.RUDIA_ADMIN_EMAILS ?? process.env.FIDELIA_ADMIN_EMAILS ?? '').toLowerCase().split(',').map(value => value.trim()).filter(Boolean)
-    if (admins.includes(address)) await rows('insert into fidelia.platform_admins(user_id) values($1) on conflict do nothing', [actor])
-    const isAdmin = Boolean(await row('select 1 from fidelia.platform_admins where user_id=$1', [actor]))
+    const storedAdmin = Boolean(await row('select 1 from fidelia.platform_admins where user_id=$1', [actor]))
+    const configuredAdmins = process.env.RUDIA_ADMIN_EMAILS ?? process.env.FIDELIA_ADMIN_EMAILS
+    const isAdmin = configuredAdmins === undefined ? storedAdmin : admins.includes(address)
+    if (isAdmin && !storedAdmin) await rows('insert into fidelia.platform_admins(user_id) values($1) on conflict do nothing', [actor])
+    if (!isAdmin && storedAdmin) await rows('delete from fidelia.platform_admins where user_id=$1', [actor])
 
     if (body.action === 'bootstrap') {
       await rpc('accept_fidelia_invites', { p_actor: actor, p_email: address })

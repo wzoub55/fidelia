@@ -2,6 +2,7 @@ node_modules
 .next
 .git
 .env*
+rudia.zip
 output
 playwright-report
 test-results

@@ -1,3 +1,4 @@
+import { cardInk } from '@/lib/card-contrast'
 import QRCode from 'qrcode'
 import sharp from 'sharp'
 import { origin, row } from '@/lib/db'
@@ -26,7 +27,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
   if (!shop) return new Response(null, { status: 404 })
   const url = origin() + '/inscription/' + shop.slug
   const logoRef = shop.logo ? await rawLogo(shop.id) : null
-  return renderedPublicImage(request, ['poster-v1', url, shop.name, shop.color, logoRef, shop.welcome_stamps,
+  return renderedPublicImage(request, ['poster-v2', url, shop.name, shop.color, logoRef, shop.welcome_stamps,
     shop.program.reward, shop.program.purchase, shop.program.threshold], async () => {
     const [qr, logo] = await Promise.all([
       QRCode.toBuffer(url, { width: 620, margin: 4, errorCorrectionLevel: 'M' }),
@@ -39,10 +40,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1748" viewBox="0 0 1240 1748">
       <rect width="1240" height="1748" fill="#ffffff"/>
       <rect width="1240" height="700" fill="${color}"/>
-      <text x="620" y="330" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="${nameSize}" font-weight="bold" fill="#ffffff">${xml(shop.name)}</text>
-      <text x="620" y="400" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="34" fill="#ffffff" opacity="0.85">CARTE DE FIDÉLITÉ</text>
-      ${reward.map((line, index) => `<text x="620" y="${470 + index * 59}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="56" font-weight="bold" fill="#ffffff">${xml(line)}</text>`).join('')}
-      ${purchase.map((line, index) => `<text x="620" y="${626 + index * 27}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="25" fill="#ffffff" opacity="0.9">${xml(line)}</text>`).join('')}
+      <text x="620" y="330" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="${nameSize}" font-weight="bold" fill="${cardInk(color)}">${xml(shop.name)}</text>
+      <text x="620" y="400" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="34" fill="${cardInk(color)}">CARTE DE FIDÉLITÉ</text>
+      ${reward.map((line, index) => `<text x="620" y="${470 + index * 59}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="56" font-weight="bold" fill="${cardInk(color)}">${xml(line)}</text>`).join('')}
+      ${purchase.map((line, index) => `<text x="620" y="${626 + index * 27}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="25" fill="${cardInk(color)}">${xml(line)}</text>`).join('')}
       <rect x="290" y="770" width="660" height="660" rx="36" fill="#ffffff" stroke="#e7e1f1" stroke-width="6"/>
       <text x="620" y="1520" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="52" font-weight="bold" fill="#211b35">Scannez pour vous inscrire</text>
       <text x="620" y="1590" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="30" fill="#6c657d">${shop.welcome_stamps > 0 ? xml(shop.welcome_stamps + ' tampon' + (shop.welcome_stamps > 1 ? 's offerts' : ' offert') + ' à l’inscription · ') : ''}Carte dans votre téléphone</text>

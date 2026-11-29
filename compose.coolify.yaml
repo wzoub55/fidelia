@@ -1,5 +1,7 @@
 services:
   app:
+    volumes:
+      - rudia_maintenance:/var/lib/rudia-maintenance
     build: .
     restart: unless-stopped
     expose:
@@ -39,6 +41,22 @@ services:
       GOOGLE_WALLET_PUBLISHED: ${GOOGLE_WALLET_PUBLISHED:-false}
       SMS_RATES: ${SMS_RATES}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+  recovery:
+    build:
+      context: .
+      dockerfile: deploy/recovery/Dockerfile
+    init: true
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?}
+      DATABASE_SSL: ${DATABASE_SSL:-}
+      R2_ENDPOINT: ${R2_ENDPOINT:?}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?}
+      R2_BUCKET_NAME: ${R2_BUCKET_NAME:?}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-2}
+    volumes:
+      - rudia_proof:/var/lib/rudia-proof
   jobs:
     build: .
     command: ["node", "scripts/jobs-loop.mjs"]
@@ -50,3 +68,7 @@ services:
       JOBS_SECRET: ${JOBS_SECRET:?}
     depends_on:
       - app
+
+volumes:
+  rudia_proof:
+  rudia_maintenance:

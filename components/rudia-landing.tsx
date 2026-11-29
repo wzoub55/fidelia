@@ -22,8 +22,8 @@ function PlatformLogo({ platform }: { platform: 'android' | 'apple' }) {
   return <Image src={`/${platform}-platform.svg`} alt="" width={18} height={18} />
 }
 
-export function RudiaLanding({ available, appleWallet, googleWallet, onStart }: {
-  available: boolean; appleWallet: boolean; googleWallet: boolean; onStart: () => void
+export function RudiaLanding({ launchFree, available, appleWallet, googleWallet, onStart }: {
+  launchFree?: boolean; available: boolean; appleWallet: boolean; googleWallet: boolean; onStart: () => void
 }) {
   const [installPrompt, setInstallPrompt] = useState<InstallEvent | null>(null)
   const [installHelp, setInstallHelp] = useState(false)
@@ -83,15 +83,17 @@ export function RudiaLanding({ available, appleWallet, googleWallet, onStart }: 
         <div className={styles.heroCopy}>
           <p className={styles.eyebrow}><span /> La fidélité des commerces de proximité</p>
           <h1 id="rudia-title">Donnez envie<br /> de <em>revenir.</em></h1>
-          <p className={styles.lead}>Votre carte de fidélité, à vos couleurs et dans la poche de vos clients. Un QR pour s’inscrire, un scan en caisse et une bonne raison de revenir.</p>
+          <p className={styles.lead}>Reprenez les tampons de vos cartons papier sur une carte aux couleurs du commerce. Un QR pour s’inscrire, un scan en caisse et une bonne raison de revenir.</p>
           <div className={styles.actions}>
             <button type="button" className={styles.primary} disabled={!available} onClick={onStart}>Créer mon programme <ArrowRight size={19} /></button>
             <button type="button" className={styles.secondary} onClick={() => void install()}>
               <span className={styles.platformLogos} aria-hidden="true"><PlatformLogo platform="android" /><PlatformLogo platform="apple" /></span>
-              {installed ? 'Application installée' : 'Installer l’app'}
+              {installed ? 'Application installée' : 'Installer la caisse'}
             </button>
           </div>
           {!available && <p role="status" className={styles.feedback}>La connexion par e-mail est temporairement indisponible.</p>}
+          {launchFree && <p>Le lancement est gratuit, avec des cartes illimitées. Les SMS sont désactivés pendant cette période. Souscrire ensuite à une formule payante demande votre accord.</p>}
+          {!googleWallet && <p>Sur Android, vos clients peuvent présenter leur carte dans le navigateur.</p>}
           <div className={styles.compatibility} aria-label="Disponibilité des cartes Wallet">
             <span><PlatformLogo platform="apple" /> Apple Wallet{!appleWallet && <small>Bientôt</small>}</span>
             <span><PlatformLogo platform="android" /> Google Wallet{!googleWallet && <small>Bientôt</small>}</span>
@@ -135,7 +137,7 @@ export function RudiaLanding({ available, appleWallet, googleWallet, onStart }: 
       </section>
     </main>
 
-    <footer className={`${styles.wrap} ${styles.footer}`}><p>Rudia · Fidélité des commerces de proximité</p><Link href="/aide">Aide et contact <ArrowRight size={15} /></Link></footer>
+    <footer className={`${styles.wrap} ${styles.footer}`}><p>Rudia · Fidélité des commerces de proximité</p><Link href="/tarifs">Tarifs</Link><Link href="/mentions-legales">Mentions légales</Link><Link href="/confidentialite">Confidentialité</Link><Link href="/cgu">Conditions</Link><Link href="/sous-traitance">Sous-traitance</Link><Link href="/aide">Aide et contact <ArrowRight size={15} /></Link></footer>
 
     {installHelp && <Modal title="Installer Rudia" onClose={() => setInstallHelp(false)}>
       <div className="stack">

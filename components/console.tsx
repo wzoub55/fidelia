@@ -28,6 +28,7 @@ export function Console({ hasSession }: { hasSession: boolean }) {
   const [notice, setNotice] = useState('')
   const [modal, setModal] = useState<Dialog>()
   const [query, setQuery] = useState('')
+  const [campaignSegment, setCampaignSegment] = useState('all')
   const [filter, setFilter] = useState('all')
   const [results, setResults] = useState<{ cards: Card[]; total: number }>()
   const [page, setPage] = useState(0)
@@ -65,13 +66,22 @@ export function Console({ hasSession }: { hasSession: boolean }) {
     if (params.get('paiement') === 'confirme') { setView('abonnement'); setNotice('Retour de Stripe. L’état du paiement est synchronisé dès réception de la confirmation.') }
     if (params.get('paiement') === 'annule') setView('abonnement')
     // Liens des e-mails de notification : /?vue=quartier, /?vue=abonnement…
-    const target = params.get('vue')
-    if (target && (target === 'plus' || [...core, ...extra].some(item => item.id === target))) setView(target as View)
+    const syncView = () => {
+      const target = new URLSearchParams(window.location.search).get('vue') ?? 'caisse'
+      if (target === 'plus' || [...core, ...extra].some(item => item.id === target)) {
+        setView(target as View)
+        setCampaignSegment('all')
+        setModal(undefined)
+        setSelected(undefined)
+      }
+    }
+    if (params.has('vue')) syncView()
+    window.addEventListener('popstate', syncView)
     if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => {})
     const update = () => setOnline(navigator.onLine)
     update()
     window.addEventListener('online', update); window.addEventListener('offline', update)
-    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update) }
+    return () => { window.removeEventListener('popstate', syncView); window.removeEventListener('online', update); window.removeEventListener('offline', update) }
   }, [load])
   useEffect(() => {
     if (!shopId || view !== 'clients') return
@@ -84,7 +94,14 @@ export function Console({ hasSession }: { hasSession: boolean }) {
     return () => { current = false; clearTimeout(delay) }
   }, [query, filter, shopId, view, page, revision])
 
-  function go(next: View) { setView(next); setQuery(''); setFilter('all'); setPage(0); setResults(undefined); setError('') }
+  function go(next: View) {
+    const url = new URL(window.location.href)
+    if ((url.searchParams.get('vue') ?? 'caisse') !== next) {
+      if (next === 'caisse') url.searchParams.delete('vue')
+      else url.searchParams.set('vue', next)
+      window.history.pushState(null, '', url)
+    }
+    setCampaignSegment('all'); setView(next); setQuery(''); setFilter('all'); setPage(0); setResults(undefined); setError('') }
   function show(next: Dialog) { setError(''); setModal(next) }
   function scan() {
     if (shop) { setScanKey(value => value + 1); show('scan') }
@@ -105,9 +122,11 @@ export function Console({ hasSession }: { hasSession: boolean }) {
     setModal(undefined); setSelected(card); setHistory(movements); setNotice(''); setSpend(''); setCompleted(false)
     const key = 'rudia-op-' + id + '-' + card.id
     const legacyKey = 'fidelia-op-' + id + '-' + card.id
-    const saved = sessionStorage.getItem(key) ?? sessionStorage.getItem(legacyKey)
+    const durableKey = pendingPrefix(id) + card.id
+    const saved = localStorage.getItem(durableKey) ?? sessionStorage.getItem(key) ?? sessionStorage.getItem(legacyKey)
     if (saved) {
-      sessionStorage.setItem(key, saved)
+      localStorage.setItem(durableKey, saved)
+      sessionStorage.removeItem(key)
       sessionStorage.removeItem(legacyKey)
     }
     pending.current = saved ? JSON.parse(saved) : null
@@ -147,8 +166,8 @@ export function Console({ hasSession }: { hasSession: boolean }) {
   }
   async function operate(kind: string, amount?: number, reason?: string, replay = false) {
     if (!shop || !selected || inFlight.current) return
-    const keyName = 'rudia-op-' + shop.id + '-' + selected.id
-    const saved = sessionStorage.getItem(keyName)
+    const keyName = pendingPrefix(shop.id) + selected.id
+    const saved = localStorage.getItem(keyName)
     const previous = pending.current ?? (saved ? JSON.parse(saved) : null)
     if (previous && !replay && (previous.version !== selected.version || previous.kind !== kind || previous.amount !== amount || previous.reason !== reason)) {
       setError('Terminez la confirmation précédente avec les mêmes paramètres.'); return
@@ -158,7 +177,7 @@ export function Console({ hasSession }: { hasSession: boolean }) {
     if (cents !== undefined && (!Number.isFinite(cents) || cents < 0 || cents > 10000000)) { setError('Montant invalide.'); return }
     const payload = previous ? previous : { shop: shop.id, card: selected.id, version: selected.version, key: crypto.randomUUID(), kind, amount, reason, spend: cents }
     pending.current = payload
-    sessionStorage.setItem(keyName, JSON.stringify(payload))
+    localStorage.setItem(keyName, JSON.stringify(payload))
     if (!navigator.onLine && kind === 'purchase') {
       setUnresolved(true)
       setNotice('Passage en attente. Confirmez-le après la reconnexion.')
@@ -170,13 +189,13 @@ export function Console({ hasSession }: { hasSession: boolean }) {
       setSelected(reply.card); setHistory(reply.history); setNotice(movementLabels[kind as keyof typeof movementLabels] + '.')
       setCompleted(kind === 'purchase' || kind === 'reward'); setUnresolved(false)
       setRevision(value => value + 1)
-      pending.current = null; sessionStorage.removeItem(keyName)
+      pending.current = null; localStorage.removeItem(keyName)
       // Rafraîchissement léger : compteurs, journal et la carte modifiée, sans recharger tout l’espace.
       void request('pulse', { shop: shop.id }).then(pulse => setDashboard(current => current && { ...current, metrics: pulse.metrics, movement: pulse.movement, members: current.members.map(item => item.id === reply.card.id ? reply.card : item) })).catch(() => {})
     } catch (cause) {
       const text = message(cause)
-      if (cause instanceof ApiError && cause.status < 500) {
-        pending.current = null; sessionStorage.removeItem(keyName); setUnresolved(false)
+      if (cause instanceof ApiError && [400, 404, 409, 422].includes(cause.status)) {
+        pending.current = null; localStorage.removeItem(keyName); setUnresolved(false)
         if (cause.status === 409) await openCard(selected.id)
       } else setUnresolved(true)
       setError(text)
@@ -192,7 +211,32 @@ export function Console({ hasSession }: { hasSession: boolean }) {
       await load(reply.shop); setModal(undefined); go('programme')
     } catch (cause) { setError(message(cause)) } finally { setBusy(false) }
   }
+  function pendingCards() {
+    if (!shop || !dashboard) return []
+    const current = pendingPrefix(shop.id)
+    const legacy = ['rudia-op-' + shop.id + '-', 'fidelia-op-' + shop.id + '-']
+    return [...new Set([
+      ...Object.keys(localStorage).filter(key => key.startsWith(current)).map(key => key.slice(current.length)),
+      ...legacy.flatMap(prefix => Object.keys(sessionStorage).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length))),
+    ])]
+  }
+  function pendingPrefix(shopId: string) {
+    return 'rudia-pending:' + encodeURIComponent(dashboard?.email ?? '') + ':' + shopId + ':'
+  }
   async function logout() {
+    if (dashboard) {
+      // Conserver aussi les confirmations créées par les anciennes versions, sur tous les établissements.
+      for (const item of access) {
+        for (const prefix of ['rudia-op-' + item.shop.id + '-', 'fidelia-op-' + item.shop.id + '-']) {
+          for (const key of Object.keys(sessionStorage).filter(key => key.startsWith(prefix))) {
+            const saved = sessionStorage.getItem(key)
+            const target = pendingPrefix(item.shop.id) + key.slice(prefix.length)
+            if (saved && !localStorage.getItem(target)) localStorage.setItem(target, saved)
+          }
+        }
+      }
+    }
+    if (dashboard && Object.keys(localStorage).some(key => key.startsWith('rudia-pending:' + encodeURIComponent(dashboard.email) + ':')) && !window.confirm('Des passages attendent une confirmation sur cet appareil. Quitter la caisse et les reprendre à votre prochaine connexion ?')) return
     try { await request('logout'); for (const key of Object.keys(sessionStorage)) if (/^(rudia-|fidelia-op-)/.test(key)) sessionStorage.removeItem(key); setDashboard(undefined); setModal(undefined); go('caisse'); await load() }
     catch (cause) { setError(message(cause)) }
   }
@@ -218,7 +262,7 @@ export function Console({ hasSession }: { hasSession: boolean }) {
   const errorText = error && <div role="alert" className="form-error">{error}</div>
   const nav = (items: readonly (typeof core | typeof extra)[number][]) => items.map(({ id, name, icon: Icon }) => <button key={id} aria-current={view === id ? 'page' : undefined} onClick={() => go(id)} className={view === id ? 'nav-active' : ''}><Icon size={18} />{name}{view === id && <i />}</button>)
   return <div className={state === 'guest' ? undefined : standalone ? 'staff-entry' : 'app'}>
-    {state === 'guest' ? <RudiaLanding available={flags?.email !== false} appleWallet={Boolean(flags?.apple)} googleWallet={Boolean(flags?.googleWalletPublic)} onStart={() => show('login')} /> : standalone ? <StaffWelcome onStart={() => show('create')} onHelp={() => show('help')} /> : <>
+    {state === 'guest' ? <RudiaLanding launchFree={flags?.launchFree} available={flags?.email !== false} appleWallet={Boolean(flags?.apple)} googleWallet={Boolean(flags?.googleWalletPublic)} onStart={() => show('login')} /> : standalone ? <StaffWelcome onStart={() => show('create')} onHelp={() => show('help')} /> : <>
     <aside className="sidebar">
       <Brand />
       <button className="workspace-select" onClick={() => show('shop')}><span className="workspace-icon"><Store size={17} /></span><span><strong>{shop?.name ?? 'Mon établissement'}</strong><small>{role?.role === 'seller' ? 'Vendeur' : shop ? 'Gérant' : 'Espace fidélité'}</small></span><ChevronDown size={15} /></button>
@@ -226,19 +270,20 @@ export function Console({ hasSession }: { hasSession: boolean }) {
       <div className="sidebar-footer"><button className="help" onClick={() => show('help')}><CircleHelp size={18} /> Aide</button><div className="profile"><span className="avatar">{dashboard?.email ? dashboard.email.slice(0, 2).toUpperCase() : <Store size={16} />}</span><span><strong>{dashboard?.email ?? 'Mon espace'}</strong><small>{dashboard ? 'Compte connecté' : 'Compte commerçant'}</small></span><button className="icon-btn" aria-label={dashboard ? 'Se déconnecter' : 'Se connecter'} onClick={() => dashboard ? void logout() : show('login')}>{dashboard ? <LogOut size={16} /> : <ChevronRight size={17} />}</button></div></div>
     </aside>
     <div className="main">
-      <header className="topbar"><div className="desktop-crumb"><Store size={16} /> Espace commerçant <ChevronRight size={13} /><strong>{[...core, ...extra].find(item => item.id === view)?.name ?? 'Plus'}</strong></div><div className="mobile-brand"><Brand /></div><div className="top-actions"><span className="status"><i className={state === 'ready' && online ? 'live' : ''} />{!online ? 'Hors ligne' : state === 'ready' ? 'Caisse en ligne' : state === 'loading' ? 'Connexion…' : 'Espace commerçant'}</span><button className="icon-btn top-help" aria-label="Aide" onClick={() => show('help')}><CircleHelp size={19} /></button>{shop && <button className="icon-btn" aria-label={'Notifications' + (dashboard?.unread ? ' (' + dashboard.unread + ' non lues)' : '')} onClick={() => void showNotices()}><Bell size={19} />{Boolean(dashboard?.unread) && <small>{dashboard?.unread}</small>}</button>}<button className="avatar top-avatar" aria-label="Compte et établissement" onClick={() => show('shop')}>{dashboard?.email ? dashboard.email.slice(0, 2).toUpperCase() : <Store size={16} />}</button></div></header>
+      <header className="topbar"><div className="desktop-crumb"><Store size={16} /> Espace commerçant <ChevronRight size={13} /><strong>{[...core, ...extra].find(item => item.id === view)?.name ?? 'Plus'}</strong></div><div className="mobile-brand">{shop ? <button className="text-btn" onClick={() => show('shop')}>{shop.name}</button> : <Brand />}</div><div className="top-actions"><span className="status"><i className={state === 'ready' && online ? 'live' : ''} />{!online ? 'Hors ligne' : state === 'ready' ? 'Caisse en ligne' : state === 'loading' ? 'Connexion…' : 'Espace commerçant'}</span><button className="icon-btn top-help" aria-label="Aide" onClick={() => show('help')}><CircleHelp size={19} /></button>{shop && <button className="icon-btn" aria-label={'Notifications' + (dashboard?.unread ? ' (' + dashboard.unread + ' non lues)' : '')} onClick={() => void showNotices()}><Bell size={19} />{Boolean(dashboard?.unread) && <small>{dashboard?.unread}</small>}</button>}<button className="avatar top-avatar" aria-label="Compte et établissement" onClick={() => show('shop')}>{dashboard?.email ? dashboard.email.slice(0, 2).toUpperCase() : <Store size={16} />}</button></div></header>
       <main className="content">
         {(!online || state === 'unconfigured' || state === 'error') && <div className="connection"><WifiOff size={16} />{!online ? 'Connexion interrompue. Réessayez après la reconnexion.' : state === 'unconfigured' ? 'Configuration de la base de données requise (DATABASE_URL).' : 'Impossible de joindre votre espace.'}{state === 'error' && <button onClick={() => void load(shop?.id)}>Réessayer</button>}</div>}
         {notice && <div role="status" className="toast"><Check size={18} />{notice}<button className="icon-btn" aria-label="Fermer la notification" onClick={() => setNotice('')}><X size={16} /></button></div>}
         {!modal && !selected && errorText}
+        {view === 'caisse' && dashboard && pendingCards().length > 0 && <section className="panel manage-panel"><h2>Passages à rapprocher</h2><p>Rouvrez la carte puis vérifiez la confirmation après reconnexion.</p>{pendingCards().map(id => <button key={id} className="btn outline" disabled={!online || busy} onClick={() => void openCard(id)}>Reprendre la carte · {id.slice(-6)}</button>)}</section>}
         {view === 'caisse' && bonus > 1 && <div role="status" className="toast"><Rocket size={18} />Heure bonus en cours : chaque passage compte {bonus} tampons.</div>}
         {view === 'caisse' && <Counter data={dashboard} scan={scan} start={isManager && dashboard ? <Launchpad dashboard={dashboard} go={go} scan={scan} /> : null} find={value => { if (shop) { go('clients'); setQuery(value) } else if (state === 'guest') show('login'); else setError('Connectez votre établissement pour rechercher une carte.') }} clients={() => go('clients')} activity={() => go('activite')} />}
         {view === 'clients' && <><div className="screen-head"><h1>Clients</h1>{shop && <div className="staff-actions"><button className="btn primary small-btn" onClick={() => show('member')}><UserPlus size={16} /> Créer une carte</button><a className="btn outline small-btn" href={'/affiche/' + shop.slug}><QrCode size={16} /> QR d’inscription</a>{isManager && <a className="btn outline small-btn" href={'/api/export?shop=' + shop.id + '&type=clients'}>Exporter les clients</a>}</div>}</div>
-          <section className="panel list-panel"><div className="toolbar"><div className="search-box"><Search size={18} /><input aria-label="Rechercher un client" value={query} onChange={event => { setQuery(event.target.value); setPage(0); setResults(undefined) }} placeholder="Nom, e-mail ou code de carte" /></div><div className="chips scroll" role="group" aria-label="Filtrer les clients">{[['all', 'Tous'], ['reward', 'Cadeau disponible'], ['near', 'À un passage']].map(([value, name]) => <button key={value} type="button" className={'chip' + (filter === value ? ' active' : '')} aria-pressed={filter === value} onClick={() => { setFilter(value); setPage(0); setResults(undefined) }}>{name}</button>)}</div></div>
+          <section className="panel list-panel"><div className="toolbar"><div className="search-box"><Search size={18} /><input aria-label="Rechercher un client" value={query} onChange={event => { setQuery(event.target.value); setPage(0); setResults(undefined) }} placeholder="Nom, e-mail ou code de carte" /></div><div className="chips scroll" role="group" aria-label="Filtrer les clients">{[['all', 'Tous'], ['reward', 'Cadeau disponible'], ['near', 'À un passage'], ['outsideWallet', 'Hors Wallet']].map(([value, name]) => <button key={value} type="button" className={'chip' + (filter === value ? ' active' : '')} aria-pressed={filter === value} onClick={() => { setFilter(value); setPage(0); setResults(undefined) }}>{name}</button>)}</div></div>
           {cards.length ? <div className="clients-table"><div className="clients-head"><span>Client</span><span>Code carte</span><span>Progression</span><span /></div>{cards.map(card => <button className="client-row" key={card.id} onClick={() => void openCard(card.id)}><span className="person"><b className="avatar">{initials(card.first_name, card.last_name)}</b><span><strong>{card.first_name} {card.last_name}</strong><small>{hasEmail(card.email) ? card.email : 'Sans e-mail'}</small></span></span><span className="code">{card.code}</span><span className={card.count === card.program.threshold ? 'pill available' : 'pill'}>{card.count}/{card.program.threshold}</span><ChevronRight size={17} /></button>)}</div> : <Empty icon={UsersRound} title={query || filter !== 'all' ? 'Aucun résultat' : 'Aucun client à afficher'} text={query ? 'Essayez un autre nom ou le code de la carte.' : 'Les cartes apparaîtront après les premières inscriptions.'} />}{results && <div className="staff-pagination"><span>{results.total} client{results.total === 1 ? '' : 's'}</span><button className="btn outline small-btn" disabled={page === 0} onClick={() => setPage(page - 1)}>Précédent</button><button className="btn outline small-btn" disabled={(page + 1) * memberPageSize >= results.total} onClick={() => setPage(page + 1)}>Suivant</button></div>}</section></>}
-        {view === 'activite' && <ActivityView dashboard={dashboard} manager={isManager} managedShops={managedShops} onInsights={insights => setDashboard(current => current && { ...current, insights })} onClients={next => { go('clients'); setFilter(next) }} onCampaign={() => go('campagnes')} onOpenShop={id => { go('activite'); void load(id) }} />}
+        {view === 'activite' && <ActivityView dashboard={dashboard} manager={isManager} managedShops={managedShops} onInsights={insights => setDashboard(current => current && { ...current, insights })} onClients={next => { go('clients'); setFilter(next) }} onCampaign={isManager || role?.marketing ? () => { go('campagnes'); setCampaignSegment('absent') } : undefined} onOpenShop={id => { go('activite'); void load(id) }} />}
         {view === 'plus' && <><div className="page-heading"><div><h1>Plus<span>.</span></h1><p>Gérez votre espace commerçant.</p></div></div><section className="panel more-list">{nav(settings)}<button onClick={() => show('shop')}><Store size={20} /> Mon établissement <ChevronRight size={18} /></button><button onClick={() => show('help')}><CircleHelp size={20} /> Aide <ChevronRight size={18} /></button></section></>}
-        {extra.some(item => item.id === view) && <Manage key={view + (shop?.id ?? '')} view={view} dashboard={dashboard} onRefresh={() => void load(shop?.id)} onClosed={() => { sessionStorage.removeItem('rudia-shop'); setDashboard(undefined); go('caisse'); void load() }} onLogin={() => show('login')} />}
+        {extra.some(item => item.id === view) && <Manage campaignSegment={campaignSegment} key={view + (shop?.id ?? '')} view={view} dashboard={dashboard} onRefresh={() => void load(shop?.id)} onClosed={() => { sessionStorage.removeItem('rudia-shop'); setDashboard(undefined); go('caisse'); void load() }} onLogin={() => show('login')} />}
       </main>
     </div>
     <nav className="mobile-nav" aria-label="Navigation mobile">{[...core.slice(0, 2), { id: 'scan', name: 'Scanner', icon: ScanLine } as const, ...core.slice(2), { id: 'plus', name: 'Plus', icon: Menu } as const].map(({ id, name, icon: Icon }) => id === 'scan'
@@ -273,7 +318,7 @@ function Launchpad({ dashboard, go, scan }: { dashboard: Dashboard; go: (view: V
   const { shop, members, movement } = dashboard
   const steps = [
     { icon: Palette, title: 'Personnalisez votre carte', text: 'Ajoutez votre logo et votre couleur : vos clients reconnaissent votre enseigne dans leur Wallet.', done: Boolean(shop.logo), cta: 'Personnaliser', action: () => go('programme') },
-    { icon: QrCode, title: 'Affichez le QR au comptoir', text: 'Imprimez l’affichette A5 et posez-la près de la caisse : c’est elle qui déclenche les inscriptions.', done: poster, cta: 'Imprimer l’affiche', action: () => { try { localStorage.setItem('rudia-checklist-' + shop.id + '-poster', 'on') } catch { /* stockage indisponible */ } setPoster(true); window.open('/affiche/' + shop.slug, '_blank') } },
+    { icon: QrCode, title: 'Ouvrez l’affiche du commerce', text: 'Imprimez l’affichette A5 et posez-la près de la caisse : c’est elle qui déclenche les inscriptions.', done: poster, cta: 'Imprimer l’affiche', action: () => { try { localStorage.setItem('rudia-checklist-' + shop.id + '-poster', 'on') } catch { /* stockage indisponible */ } setPoster(true); window.open('/affiche/' + shop.slug, '_blank') } },
     { icon: UserPlus, title: 'Inscrivez un premier client', text: 'Faites le test vous-même : scannez le QR avec votre téléphone, la carte est prête en 15 secondes.', done: members.length > 0, cta: 'Ouvrir l’inscription', action: () => window.open('/inscription/' + shop.slug, '_blank') },
     { icon: Stamp, title: 'Validez un premier passage', text: 'Scannez la carte du client puis touchez « Valider le passage » : le tampon s’ajoute instantanément.', done: movement.some(item => item.kind === 'purchase'), cta: 'Scanner une carte', action: scan },
     { icon: Rocket, title: 'Activez un accélérateur', text: 'Avis Google, heures bonus ou parrainage : choisissez ce qui fera revenir vos clients plus souvent.', done: Boolean(shop.review_url) || (shop.happy_hours ?? []).length > 0, cta: 'Choisir', action: () => go('croissance') },

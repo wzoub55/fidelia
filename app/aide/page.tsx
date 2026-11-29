@@ -26,7 +26,7 @@ export default function HelpPage() {
         </details>
         <details>
           <summary>Comment installer l’espace commerçant Rudia&nbsp;?</summary>
-          <p>Depuis l’accueil, choisissez « Installer l’app ». Sur iPhone, ouvrez Rudia dans Safari, puis utilisez Partager → Sur l’écran d’accueil. Sur Android, utilisez le menu de Chrome pour installer l’application ou l’ajouter à l’écran d’accueil.</p>
+          <p>Depuis l’accueil, choisissez « Installer la caisse ». Sur iPhone, ouvrez Rudia dans Safari, puis utilisez Partager → Sur l’écran d’accueil. Sur Android, utilisez le menu de Chrome pour installer l’application ou l’ajouter à l’écran d’accueil.</p>
         </details>
         <details>
           <summary>À qui signaler un passage manquant ou demander une récompense&nbsp;?</summary>

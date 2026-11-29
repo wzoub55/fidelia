@@ -18,6 +18,7 @@ export async function putObject(key: string, body: Buffer, contentType: string) 
   if (!response.ok) throw new Error('Stockage : envoi refusé (HTTP ' + response.status + ')')
 }
 export async function getObject(key: string) {
+  if (!/^logos\/[a-zA-Z0-9_-]+\/[a-f0-9]{16}\.(?:png|jpe?g|webp)$/.test(key)) throw new Error('Référence de logo invalide.')
   const url = bucketUrl(key)
   const response = await client!.fetch(url, { signal: AbortSignal.timeout(15000) })
   if (!response.ok) throw new Error('Stockage : lecture impossible (HTTP ' + response.status + ')')

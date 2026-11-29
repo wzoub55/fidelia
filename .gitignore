@@ -8,4 +8,9 @@
 /22.18
 /playwright-report
 /test-results
-/output/
+/rudia.zip
+/output/*
+!/output/pdf/
+/output/pdf/*
+!/output/pdf/Rudia-audit-avant-mise-en-production.pdf
+!/output/pdf/Rudia-suivi-des-corrections.pdf

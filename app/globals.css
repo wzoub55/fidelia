@@ -435,3 +435,10 @@ summary{cursor:pointer;font-weight:750;font-size:12px}
 .switch-button.on{background:var(--purple)}.switch-button.on i{transform:translateX(18px)}
 .back-link{display:inline-flex;align-items:center;gap:6px;color:var(--purple);font-weight:750;font-size:14px;min-height:36px}
 .link-list .link-static{display:flex;align-items:center;gap:11px;padding:14px;font-size:14px;font-weight:600;background:#fff;border-top:1px solid var(--line);white-space:pre-line}.link-list .link-static svg{color:var(--purple);flex:none}
+
+.enroll-form input:not([type=checkbox]), .enroll-form select { font-size: 16px }
+
+.wallet-preview,.shop-hero { background:var(--card-color);color:var(--card-ink) }
+.shop-hero h1,.wallet-preview .dots>span:not(.filled) { color:inherit }
+.shop-hero p,.shop-hero .hero-kicker { opacity:1!important }
+.wallet-preview .dots>span:not(.filled),.hero-badges span { background:transparent;border:1px solid currentColor }

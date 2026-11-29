@@ -12,6 +12,8 @@ test('Accueil commerçant et entrée de connexion', async ({ page }) => {
   await expect(page.getByRole('dialog')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Adresse e-mail' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Recevoir un code' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Créer mon programme' }).first()).toBeFocused()
 })
 
 test('Démonstration de la carte et aide à l’installation', async ({ page }) => {
@@ -23,7 +25,7 @@ test('Démonstration de la carte et aide à l’installation', async ({ page }) 
   await expect(page.getByText('Cadeau débloqué !')).toBeVisible()
   await page.getByRole('button', { name: 'Rejouer' }).click()
   await expect(page.getByText('3 sur 5 passages')).toBeVisible()
-  const install = page.getByRole('button', { name: 'Installer l’app' })
+  const install = page.getByRole('button', { name: 'Installer la caisse' })
   await expect(install.locator('img[src="/android-platform.svg"]')).toBeVisible()
   await expect(install.locator('img[src="/apple-platform.svg"]')).toBeVisible()
   await install.click()
@@ -39,7 +41,7 @@ test('Invitation native à installer Rudia quand le navigateur la fournit', asyn
     if (event.isTrusted) event.stopImmediatePropagation()
   }))
   await page.goto('/')
-  await page.getByRole('button', { name: 'Installer l’app' }).click()
+  await page.getByRole('button', { name: 'Installer la caisse' }).click()
   await expect(page.getByRole('dialog', { name: 'Installer Rudia' })).toBeVisible()
   await page.getByRole('button', { name: 'Compris' }).click()
   await page.evaluate(() => {
@@ -48,7 +50,7 @@ test('Invitation native à installer Rudia quand le navigateur la fournit', asyn
       userChoice: Promise.resolve({ outcome: 'accepted' }),
     }))
   })
-  await page.getByRole('button', { name: 'Installer l’app' }).click()
+  await page.getByRole('button', { name: 'Installer la caisse' }).click()
   await expect(page.getByRole('button', { name: 'Application installée' })).toBeVisible()
 })
 
@@ -84,4 +86,35 @@ test('Affichette d’un commerce existant sans inscription', async ({ page, requ
   expect(file.status()).toBe(200)
   expect(file.headers()['content-type']).toContain('image/png')
   expect((await file.body()).subarray(0, 8)).toEqual(Buffer.from('89504e470d0a1a0a', 'hex'))
+})
+
+test.describe('Inscription isolée', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  test('Inscription différée conserve les champs et propose une reprise', async ({ page }) => {
+    const slug = process.env.RUDIA_E2E_PUBLIC_SHOP ?? process.env.FIDELIA_E2E_PUBLIC_SHOP
+    test.skip(!slug, 'Un établissement public est requis.')
+    // Le POST est toujours intercepté et ne parvient jamais à la base.
+    await page.route('**/api/membre/demande', route => route.fulfill({
+      json: { location: '/inscription/' + slug + '?error=busy' },
+    }))
+    await page.goto('/inscription/' + slug)
+    await page.getByLabel('Prénom', { exact: true }).fill('Camille')
+    await page.getByLabel('Adresse e-mail', { exact: true }).fill('client@example.invalid')
+    await page.getByRole('button', { name: 'Créer ma carte' }).click()
+    await expect(page.locator('form').getByRole('alert')).toContainText('différée')
+    await expect(page.getByLabel('Prénom', { exact: true })).toHaveValue('Camille')
+  })
+
+})
+
+test('Aide et conditions accessibles sur petit téléphone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'FAQ et contact' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await page.getByRole('link', { name: 'Tarifs', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Tarifs commerçants' })).toBeVisible()
+  await page.getByRole('link', { name: 'Conditions commerçants' }).click()
+  await expect(page.getByRole('heading', { name: 'Conditions commerçants' })).toBeVisible()
 })

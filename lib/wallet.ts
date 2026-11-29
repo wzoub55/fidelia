@@ -224,7 +224,8 @@ export const markWalletAdded = (card: string) => rows('update fidelia.cards set 
 /** Interroge Google : l’objet de fidélité a-t-il au moins un utilisateur ? */
 export async function googleHasUsers(card: string) {
   const response = await googleRequest('loyaltyObject/' + issuer() + '.card_' + card, 'GET', await googleToken())
-  if (!response.ok) return false
+  if (response.status === 404) return false
+  if (!response.ok) throw new Error('État Google Wallet indisponible')
   return (await response.json()).hasUsers === true
 }
 export async function googlePass(card: WalletCard) {
