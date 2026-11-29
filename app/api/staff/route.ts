@@ -283,8 +283,17 @@ export async function POST(request: NextRequest) {
       const params = z.object({ purchase: z.string().trim().min(2).max(100), reward: z.string().trim().min(2).max(100), threshold: z.coerce.number().int().min(1).max(30), color: z.string().regex(/^#[0-9a-f]{6}$/i), logo: z.union([z.literal(''), z.string().max(100000).regex(/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i), z.string().regex(/^\/api\/wallet\/image\/[0-9a-f-]{36}\/logo\?v=[0-9a-f]{10}$/)]), booking: z.union([z.literal(''), z.url({ protocol: /^https$/ })]), timezone: zone }).parse(body)
       // L’adresse du logo actuel signifie « inchangé » : on conserve l’image enregistrée.
       // Un nouveau logo part sur Cloudflare R2 quand le stockage est configuré.
-      const logo = params.logo.startsWith('/api/') ? (await row<{ logo: string | null }>('select logo from fidelia.shops where id=$1', [shopId]))?.logo ?? null : params.logo ? await storeLogo(shopId, params.logo) : null
-      await rpc('update_fidelia_program', { p_actor: actor, p_shop: shopId, p_purchase: params.purchase, p_reward: params.reward, p_threshold: params.threshold, p_color: params.color, p_logo: logo, p_booking: params.booking || null, p_zone: params.timezone })
+      const uploading = params.logo.startsWith('data:')
+      if (uploading && body.logoAuthorization !== 'logo-v1') return fail('Confirmez que vous disposez des droits sur ce logo avant de l’enregistrer.', 422)
+      const uploaded = uploading ? await storeLogo(shopId, params.logo) : null
+      await inTransaction(async client => {
+        const current = await row<{ logo: string | null }>('select logo from fidelia.shops where id=$1 for update', [shopId], client)
+        const logo = params.logo.startsWith('/api/') ? current?.logo ?? null : uploaded
+        await rpc('update_fidelia_program', { p_actor: actor, p_shop: shopId, p_purchase: params.purchase, p_reward: params.reward, p_threshold: params.threshold, p_color: params.color, p_logo: logo, p_booking: params.booking || null, p_zone: params.timezone }, client)
+        if (uploaded && current?.logo !== uploaded) {
+          await client.query('insert into fidelia.admin_audit(shop_id,actor,action,details) values($1,$2,$3,$4)', [shopId, actor, 'logo_authorized', { version: 'logo-v1', digest: hash(params.logo) }])
+        }
+      })
       return ok({ done: true })
     }
     if (body.action === 'growth' || body.action === 'growth-save') {

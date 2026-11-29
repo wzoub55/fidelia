@@ -186,3 +186,12 @@ test('Un vendeur ou un compte extérieur ne peut pas modifier le commerce', asyn
     assert.deepEqual(calls, [])
   }
 })
+
+test('Un nouveau logo exige une autorisation explicite avant son stockage', async () => {
+  state.staff = { role: 'manager' }
+  const program = { action: 'program', shop: profile.shop, purchase: 'Un repas', reward: 'Un dessert', threshold: 5, color: '#112233', booking: '', timezone: 'Europe/Paris' }
+  const response = await post({ ...program, logo: 'data:image/png;base64,YQ==' })
+  assert.equal(response.status, 422)
+  assert.match((await response.json()).error, /droits sur ce logo/)
+  assert.equal((await post({ ...program, logo: '' })).status, 200)
+})

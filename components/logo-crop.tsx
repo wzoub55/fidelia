@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 const center = { x: 50, y: 50, zoom: 1 }
 export function LogoCrop({ logo, onChange, onBusy, onError }: { logo: string; onChange: (logo: string) => void; onBusy: (busy: boolean) => void; onError: (message: string) => void }) {
   const [file, setFile] = useState<File>()
+  const [authorized, setAuthorized] = useState(false)
   const [settings, setSettings] = useState(center)
   useEffect(() => {
     if (!file) return
@@ -32,7 +33,7 @@ export function LogoCrop({ logo, onChange, onBusy, onError }: { logo: string; on
         onError('Sélectionnez un PNG, JPEG ou WebP de 5 Mo maximum.')
         return
       }
-      onBusy(true); setSettings(center); setFile(next)
+      setAuthorized(false); onBusy(true); setSettings(center); setFile(next)
     }} /></label>
     {file && <fieldset className="stack">
       <legend>Recadrer le logo</legend>
@@ -40,6 +41,7 @@ export function LogoCrop({ logo, onChange, onBusy, onError }: { logo: string; on
       <label>Position verticale<input type="range" value={settings.y} onChange={event => { onBusy(true); setSettings({ ...settings, y: event.target.valueAsNumber }) }} /></label>
       <label>Zoom<input type="range" min={1} max={3} step={0.05} value={settings.zoom} onChange={event => { onBusy(true); setSettings({ ...settings, zoom: event.target.valueAsNumber }) }} /></label>
     </fieldset>}
-    {(logo || file) && <button type="button" className="btn outline" onClick={() => { setFile(undefined); onBusy(false); onChange('') }}>Retirer le logo</button>}
+    {file && <label className="check"><input type="checkbox" name="logoAuthorization" value="logo-v1" required checked={authorized} onChange={event => setAuthorized(event.target.checked)} />Je dispose des droits sur ce logo et j’autorise YUKY à l’afficher pour mon commerce dans Rudia, sur les cartes de fidélité et sur les supports du programme.</label>}
+    {(logo || file) && <button type="button" className="btn outline" onClick={() => { setFile(undefined); setAuthorized(false); onBusy(false); onChange('') }}>Retirer le logo</button>}
   </>
 }
