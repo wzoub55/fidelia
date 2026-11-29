@@ -18,6 +18,8 @@ export function ShopProfile({ shop, onRefresh, onClosed }: { shop: Shop; onRefre
   return <div className="manage-grid">
     <section className="panel manage-panel stack"><h2>Informations du commerce</h2>{api.status}
       <form className="stack" onSubmit={submit}>
+        <label>Nom de l’établissement<input name="name" autoComplete="organization" minLength={2} maxLength={60} defaultValue={shop.name} required /></label>
+        <label>Activité de l’établissement<input name="category" maxLength={40} defaultValue={shop.category ?? ''} /></label>
         <label>Adresse<input name="address" autoComplete="street-address" maxLength={160} defaultValue={shop.address ?? ''} /></label>
         <label>Téléphone<input name="phone" type="tel" autoComplete="tel" maxLength={30} defaultValue={shop.phone ?? ''} /></label>
         <label>Horaires<textarea name="hours" rows={3} maxLength={300} defaultValue={shop.hours ?? ''} /></label>

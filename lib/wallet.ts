@@ -178,16 +178,20 @@ export async function syncGoogle(card: WalletCard, create = false) {
   const classPath = 'loyaltyClass/' + classId
   const programLogo = googleImage(base + '/logo?brand=' + brand, 'Logo de ' + card.shop.name)
   // Google appelle callbackOptions.url quand le client enregistre ou retire la carte.
-  const branding = { programLogo, hexBackgroundColor: card.shop.color, callbackOptions: { url: origin() + '/api/wallet/google/callback' } }
+  const branding = {
+    issuerName: card.shop.name, programName: 'Fidélité · ' + card.shop.name, programLogo,
+    hexBackgroundColor: card.shop.color, callbackOptions: { url: origin() + '/api/wallet/google/callback' },
+  }
   const existing = await googleRequest(classPath, 'GET', token)
   if (existing.status === 404) {
     await googleUpsert('loyaltyClass', token, {
-      ...branding, id: classId, issuerName: card.shop.name, programName: 'Fidélité · ' + card.shop.name, reviewStatus: 'UNDER_REVIEW',
+      ...branding, id: classId, reviewStatus: 'UNDER_REVIEW',
     }, false)
   } else {
     if (!existing.ok) throw new Error('Google Wallet loyaltyClass HTTP ' + existing.status)
     const current = await existing.json()
-    if (current.hexBackgroundColor !== branding.hexBackgroundColor || current.programLogo?.sourceUri?.uri !== programLogo.sourceUri.uri || current.callbackOptions?.url !== branding.callbackOptions.url) {
+    if (current.issuerName !== branding.issuerName || current.programName !== branding.programName ||
+        current.hexBackgroundColor !== branding.hexBackgroundColor || current.programLogo?.sourceUri?.uri !== programLogo.sourceUri.uri || current.callbackOptions?.url !== branding.callbackOptions.url) {
       const patched = await googleRequest(classPath, 'PATCH', token, { ...branding, reviewStatus: 'UNDER_REVIEW' })
       if (!patched.ok) throw new Error('Google Wallet branding HTTP ' + patched.status)
     }

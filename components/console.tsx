@@ -1,5 +1,6 @@
 'use client'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import Link from 'next/link'
 import { Activity, ArrowRight, Bell, Check, ChevronDown, Palette, PartyPopper, UserPlus, ChevronRight, CircleHelp, CreditCard, Gift, History, LayoutGrid, LogOut, Mail, Map, Menu, Plus, QrCode, Rocket, ScanLine, Search, Shield, Stamp, Store, Ticket, UsersRound, WifiOff, X } from 'lucide-react'
 import { Brand, Empty } from './brand'
 import { Scanner } from './scanner'
@@ -20,9 +21,10 @@ type Dialog = 'scan' | 'login' | 'create' | 'shop' | 'help' | 'member' | 'notice
 type ShopNotice = { id: number; title: string; body: string; link: string | null; created_at: string }
 
 export function Console({ hasSession }: { hasSession: boolean }) {
-  const [view, setView] = useState<View>('caisse')
+  const [requestedView, setView] = useState<View>('caisse')
   const [dashboard, setDashboard] = useState<Dashboard>()
   const [access, setAccess] = useState<Dashboard['access']>([])
+  const [canCreateShop, setCanCreateShop] = useState(false)
   const [state, setState] = useState(hasSession ? 'loading' : 'guest')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -49,15 +51,28 @@ export function Console({ hasSession }: { hasSession: boolean }) {
   const shop = dashboard?.shop
   const shopId = shop?.id
   const role = access.find(item => item.shop.id === shop?.id)
+  const isManager = role?.role === 'manager'
+  const settings = extra.filter(item => {
+    if (item.id === 'admin') return dashboard?.isAdmin || state === 'admin'
+    if (item.id === 'campagnes') return role?.marketing || isManager
+    return isManager
+  })
+  const view = extra.some(item => item.id === requestedView) && !settings.some(item => item.id === requestedView) ? 'caisse' : requestedView
+  const latestLoad = useRef(0)
   const load = useCallback(async (id?: string) => {
+    const sequence = ++latestLoad.current
     try {
       const reply = await request('bootstrap', { shop: id ?? sessionStorage.getItem('rudia-shop') ?? undefined })
+      if (sequence !== latestLoad.current) return
       setState(reply.state); setAccess(reply.access ?? []); setDashboard(reply.dashboard)
+      setCanCreateShop(reply.canCreateShop === true)
       setFlags(reply.dashboard?.features ?? reply.features)
       if (reply.dashboard) sessionStorage.setItem('rudia-shop', reply.dashboard.shop.id)
       if (reply.state === 'choose') setModal('shop')
       if (reply.state === 'admin') setView('admin')
-    } catch (cause) { setState('error'); setError(message(cause)) }
+    } catch (cause) {
+      if (sequence === latestLoad.current) { setCanCreateShop(false); setState('error'); setError(message(cause)) }
+    }
   }, [])
   useEffect(() => {
     void load()
@@ -106,7 +121,7 @@ export function Console({ hasSession }: { hasSession: boolean }) {
   function scan() {
     if (shop) { setScanKey(value => value + 1); show('scan') }
     else if (state === 'guest') show('login')
-    else if (state === 'onboarding') show('create')
+    else if (state === 'onboarding' && canCreateShop) show('create')
     else setError('Connectez votre établissement pour ouvrir la caisse.')
   }
   async function openCard(lookup: string) {
@@ -201,15 +216,21 @@ export function Console({ hasSession }: { hasSession: boolean }) {
       setError(text)
     } finally { setBusy(false); inFlight.current = false }
   }
-  async function submit(event: FormEvent<HTMLFormElement>, action: string) {
+  async function createShop(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy) return
+    if (busy || !canCreateShop) return
     const values = Object.fromEntries(new FormData(event.currentTarget))
     setBusy(true); setError('')
     try {
-      const reply = await request(action, values)
+      const reply = await request('create', values)
       await load(reply.shop); setModal(undefined); go('programme')
-    } catch (cause) { setError(message(cause)) } finally { setBusy(false) }
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 409) {
+        setModal(undefined)
+        await load()
+      }
+      setError(message(cause))
+    } finally { setBusy(false) }
   }
   function pendingCards() {
     if (!shop || !dashboard) return []
@@ -241,16 +262,10 @@ export function Console({ hasSession }: { hasSession: boolean }) {
     catch (cause) { setError(message(cause)) }
   }
 
-  const settings = extra.filter(item => {
-    if (item.id === 'admin') return dashboard?.isAdmin || state === 'admin'
-    if (item.id === 'campagnes') return role?.marketing || role?.role === 'manager' || !dashboard
-    return role?.role === 'manager' || !dashboard
-  })
   const metrics = dashboard?.metrics
   const movements = dashboard?.movement ?? []
   const cards = results?.cards ?? []
-  const standalone = state === 'onboarding'
-  const isManager = role?.role === 'manager'
+  const standalone = state === 'onboarding' || state === 'suspended'
   const bonus = shop ? happyMultiplier(shop.happy_hours ?? [], new Date(), shop.timezone) : 1
   const managedShops = access.filter(item => item.role === 'manager').length
   async function leave() {
@@ -262,7 +277,14 @@ export function Console({ hasSession }: { hasSession: boolean }) {
   const errorText = error && <div role="alert" className="form-error">{error}</div>
   const nav = (items: readonly (typeof core | typeof extra)[number][]) => items.map(({ id, name, icon: Icon }) => <button key={id} aria-current={view === id ? 'page' : undefined} onClick={() => go(id)} className={view === id ? 'nav-active' : ''}><Icon size={18} />{name}{view === id && <i />}</button>)
   return <div className={state === 'guest' ? undefined : standalone ? 'staff-entry' : 'app'}>
-    {state === 'guest' ? <RudiaLanding launchFree={flags?.launchFree} available={flags?.email !== false} appleWallet={Boolean(flags?.apple)} googleWallet={Boolean(flags?.googleWalletPublic)} onStart={() => show('login')} /> : standalone ? <StaffWelcome onStart={() => show('create')} onHelp={() => show('help')} /> : <>
+    {state === 'guest' ? <RudiaLanding launchFree={flags?.launchFree} available={flags?.email !== false} appleWallet={Boolean(flags?.apple)} googleWallet={Boolean(flags?.googleWalletPublic)} onStart={() => show('login')} /> : standalone ? (
+      canCreateShop ? <StaffWelcome onStart={() => show('create')} onHelp={() => show('help')} /> :
+        <section className="staff-welcome panel stack"><Brand /><h1>Accès à l’établissement suspendu</h1>
+          <p className="muted">Contactez le support Rudia pour retrouver l’accès à votre commerce.</p>
+          <Link className="btn primary" href="/aide#contact">Contacter le support</Link>
+          <button className="text-btn" onClick={() => void logout()}><LogOut size={17} /> Se déconnecter</button>{errorText}
+        </section>
+    ) : <>
     <aside className="sidebar">
       <Brand />
       <button className="workspace-select" onClick={() => show('shop')}><span className="workspace-icon"><Store size={17} /></span><span><strong>{shop?.name ?? 'Mon établissement'}</strong><small>{role?.role === 'seller' ? 'Vendeur' : shop ? 'Gérant' : 'Espace fidélité'}</small></span><ChevronDown size={15} /></button>
@@ -295,8 +317,16 @@ export function Console({ hasSession }: { hasSession: boolean }) {
     {modal === 'notices' && <Modal title="Notifications" onClose={() => setModal(undefined)}>{errorText}
       {inboxLoading ? <p role="status">Chargement…</p> : inbox.length ? <ul className="stack staff-notices">{inbox.map(item => <li key={item.id}><strong>{item.title}</strong><p>{item.body}</p><small>{new Date(item.created_at).toLocaleString('fr-FR')}</small>{item.link?.startsWith('/?vue=') && <a className="text-btn" href={item.link}>Ouvrir</a>}</li>)}</ul> : <p>Aucune notification.</p>}
     </Modal>}
-    {modal === 'create' && <Modal title="Créer un établissement" onClose={() => setModal(undefined)}><form className="stack" onSubmit={event => void submit(event, 'create')}><label>Nom de l’établissement<input name="name" required maxLength={60} /></label><ShopCreationFields /><TimezoneSelect />{errorText}<button className="btn primary" disabled={busy}>Créer mon espace <ArrowRight size={17} /></button></form></Modal>}
-    {modal === 'shop' && <Modal title="Mon établissement" onClose={() => setModal(undefined)}><div className="stack">{access.map(item => <button className="btn outline" key={item.shop.id} onClick={() => { setModal(undefined); go('caisse'); void load(item.shop.id) }}><Store size={18} /> {item.shop.name} <ChevronRight size={16} /></button>)}{dashboard || state === 'onboarding' || state === 'admin' || state === 'choose' ? <><button className="btn primary" onClick={() => show('create')}><Plus size={18} /> Créer un établissement</button>{shop && <button className="btn outline" disabled={busy} onClick={() => void leave()}><X size={18} /> Quitter « {shop.name} »</button>}<button className="btn outline" onClick={() => void logout()}><LogOut size={18} /> Se déconnecter</button></> : <button className="btn primary" onClick={() => show('login')}>Se connecter <ArrowRight size={18} /></button>}{errorText}</div></Modal>}
+    {modal === 'create' && canCreateShop && <Modal title="Créer un établissement" onClose={() => setModal(undefined)}><form className="stack" onSubmit={createShop}><label>Nom de l’établissement<input name="name" required minLength={2} maxLength={60} /></label><ShopCreationFields /><TimezoneSelect />{errorText}<button className="btn primary" disabled={busy}>Créer mon espace <ArrowRight size={17} /></button></form></Modal>}
+    {modal === 'shop' && <Modal title={state === 'choose' ? 'Choisir un établissement' : 'Mon établissement'} onClose={() => setModal(undefined)}><div className="stack">
+      {shop && <strong>{shop.name}</strong>}
+      {isManager && <button className="btn primary" onClick={() => { setModal(undefined); go('profil') }}><Store size={18} /> Modifier mon établissement</button>}
+      {access.filter(item => item.shop.id !== shop?.id).map(item => <button className="btn outline" key={item.shop.id} onClick={() => { setModal(undefined); go('caisse'); void load(item.shop.id) }}><Store size={18} /> {item.shop.name} <ChevronRight size={16} /></button>)}
+      {canCreateShop && <button className="btn outline" onClick={() => show('create')}><Plus size={18} /> Créer un établissement</button>}
+      {shop && <button className="btn outline" disabled={busy} onClick={() => void leave()}><X size={18} /> Quitter « {shop.name} »</button>}
+      {dashboard || state === 'admin' || state === 'choose' ? <button className="btn outline" onClick={() => void logout()}><LogOut size={18} /> Se déconnecter</button> : <button className="btn primary" onClick={() => show('login')}>Se connecter <ArrowRight size={18} /></button>}
+      {errorText}
+    </div></Modal>}
     {modal === 'help' && <StaffHelp slug={shop?.slug} support={flags?.support} onClose={() => setModal(undefined)} />}
     {selected && <Modal title={selected.first_name + ' ' + selected.last_name} onClose={() => { if (!busy) { setSelected(undefined); setError('') } }}><div className="card-summary"><div><span>Passages payés</span><strong>{selected.count}<small>/{selected.program.threshold}</small></strong></div><div className="code">{selected.code}</div></div><div className="progress" role="progressbar" aria-label="Progression" aria-valuemax={selected.program.threshold} aria-valuenow={selected.count}><span style={{ width: selected.count / selected.program.threshold * 100 + '%' }} /></div><p className="muted">{selected.count === selected.program.threshold ? 'Cadeau disponible · ' : 'Récompense · '}{selected.program.reward}</p>{errorText}{notice && <p role="status" className="success-text">{notice}</p>}<div className="stack">{selected.count < selected.program.threshold && !completed && <>{shop?.track_purchase_amounts && <label>Montant de l’achat en € (facultatif)<input inputMode="decimal" value={spend} onChange={event => setSpend(event.target.value)} placeholder="Ex. 18,50" maxLength={9} /></label>}{bonus > 1 && <small className="pill available">Heure bonus · ×{bonus}</small>}</>}<button className="btn primary" disabled={busy || (!online && selected.count === selected.program.threshold) || completed || unresolved} onClick={() => void operate(selected.count === selected.program.threshold ? 'reward' : 'purchase')}>{selected.count === selected.program.threshold ? <><Gift size={18} /> Remettre le cadeau</> : <><Stamp size={18} /> {online ? 'Valider le passage' : 'Mettre le passage en attente'}</>}</button>{unresolved && <button className="btn primary" disabled={busy || !online} onClick={() => { const item = pending.current; if (item) void operate(String(item.kind), item.amount as number | undefined, item.reason as string | undefined, true) }}>Réessayer la confirmation</button>}{notice && <button className="btn outline" onClick={() => { setSelected(undefined); scan() }}><ScanLine size={18} /> Retour au scanner</button>}
     {!selected.paper_used && selected.count < selected.program.threshold && !history.some(item => item.kind === 'purchase' || item.kind === 'reward') && (role?.paper || isManager) && <details><summary>Reprendre un carton papier</summary><form className="stack detail-form" onSubmit={event => { event.preventDefault(); void operate('paper', Number(new FormData(event.currentTarget).get('amount'))) }}><label>Nombre de tampons<input type="number" name="amount" min={0} max={selected.program.threshold} defaultValue={0} required /></label><button className="btn outline" disabled={busy || !online || unresolved}>Confirmer la reprise</button></form></details>}

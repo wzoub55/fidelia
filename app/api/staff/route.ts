@@ -10,7 +10,7 @@ import { mailEnabled, sendEmail } from '@/lib/mailer'
 import { emails, type Brand } from '@/lib/emails'
 import { notifyManagers } from '@/lib/notify'
 import { storageEnabled, storeLogo } from '@/lib/storage'
-import { billingAction, requirePro, shopPlan } from '@/lib/billing'
+import { billingAction, canCreateShop, requirePro, shopPlan } from '@/lib/billing'
 import { campaignAction } from '@/lib/campaigns'
 import { assistantEnabled, draftCampaign, monthlyReport, type ShopContext } from '@/lib/assistant'
 import { hash, shopColumns } from '@/lib/public'
@@ -90,9 +90,12 @@ export async function POST(request: NextRequest) {
 
     if (body.action === 'bootstrap') {
       await rpc('accept_fidelia_invites', { p_actor: actor, p_email: address })
-      const list = await access(actor)
-      if (!list.length) return ok({ state: isAdmin ? 'admin' : 'onboarding', access: list, features: await features(), email: address })
-      if (list.length > 1 && !list.some(item => item.shop.id === body.shop)) return ok({ state: 'choose', access: list, features: await features() })
+      const [list, mayCreate] = await Promise.all([access(actor), canCreateShop(actor, address)])
+      if (!list.length) {
+        const state = isAdmin ? 'admin' : mayCreate ? 'onboarding' : 'suspended'
+        return ok({ state, canCreateShop: mayCreate, access: list, features: await features(), email: address })
+      }
+      if (list.length > 1 && !list.some(item => item.shop.id === body.shop)) return ok({ state: 'choose', canCreateShop: mayCreate, access: list, features: await features() })
       const selected = list.find(item => item.shop.id === body.shop) ?? list[0]
       const shop = selected.shop
       const manager = selected.role === 'manager'
@@ -107,7 +110,7 @@ export async function POST(request: NextRequest) {
         notices(shop.id, actor),
         row<{ n: number }>('select count(*) as n from fidelia.cards where shop_id=$1 and archived_at is null', [shop.id]),
       ])
-      return ok({ state: 'ready', access: list, dashboard: { shop, access: list, email: address, isAdmin, program, members, membersTotal: total?.n ?? 0, movement, metrics, insights, plan, features: flags, unread: inbox.unread } })
+      return ok({ state: 'ready', canCreateShop: mayCreate, access: list, dashboard: { shop, access: list, email: address, isAdmin, program, members, membersTotal: total?.n ?? 0, movement, metrics, insights, plan, features: flags, unread: inbox.unread } })
     }
     if (body.action === 'create' || body.action === 'admin-create') {
       if (body.action === 'admin-create' && !isAdmin) return fail('Accès refusé', 403)
@@ -124,12 +127,18 @@ export async function POST(request: NextRequest) {
       const slug = shopName.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'boutique'
       const demo = body.action === 'admin-create' ? bool.parse(body.demo) : false
       const shop = await inTransaction(async client => {
+        if (!manager) {
+          // Deux onglets qui créent le premier commerce doivent vérifier le rattachement à tour de rôle.
+          await client.query('select id from fidelia.users where id=$1 for no key update', [actor])
+          if (!await canCreateShop(actor, address, client)) return null
+        }
         const id = await rpcValue<string>('create_fidelia_shop', { p_actor: actor, p_email: address, p_name: shopName, p_slug: slug + '-' + randomBytes(3).toString('hex'), p_zone: zone.parse(body.timezone), p_template: model.id === 'food' ? 'food' : 'salon', p_manager_email: manager, p_demo: demo }, client)
         if (!id) throw new Error('Établissement non créé.')
         await rows('update fidelia.programs p set threshold=$2,purchase=$3,reward=$4 from fidelia.shops s where s.id=$1 and p.id=s.current_program', [id, model.threshold, model.purchase, model.reward], client)
         await rows('update fidelia.shops set color=$2,category=$3,track_purchase_amounts=$4 where id=$1', [id, model.color, category || model.category, tracking === 'amount'], client)
         return id
       })
+      if (!shop) return fail('Votre compte est déjà rattaché à un établissement. Vous pouvez le retrouver dans « Mon établissement ».', 409)
       return ok({ shop, ...(manager ? { sent: await inviteEmail(shop, manager, 'manager') } : {}) })
     }
     if (['admin-list', 'admin-toggle', 'admin-email-approve', 'admin-wallet-retry'].includes(body.action)) {
@@ -230,6 +239,7 @@ export async function POST(request: NextRequest) {
     if (!manager) return fail('Accès refusé', 403)
     if (body.action === 'profile-save') {
       const input = z.object({
+        name: name.optional(), category: z.string().trim().max(40).optional(),
         purchase_tracking: purchaseTracking,
         address: z.string().trim().max(160), phone: z.string().trim().max(30), hours: z.string().trim().max(300),
         website: z.union([z.literal(''), z.url({ protocol: /^https$/ })]), instagram: z.string().trim().max(60).transform(value => value.replace(/^@/, '')),
@@ -237,12 +247,23 @@ export async function POST(request: NextRequest) {
         stamps_validity_months: z.union([z.literal(''), z.literal(null), z.coerce.number().int().min(1).max(36)]), reward_validity_days: z.union([z.literal(''), z.literal(null), z.coerce.number().int().min(7).max(365)]),
       }).parse(body)
       const empty = (value: unknown) => value === '' || value === null ? null : value
-      await rows(`update fidelia.shops set address=$2,phone=$3,hours=$4,website=$5,instagram=$6,contact_email=$7,min_interval_minutes=$8,stamps_validity_months=$9,reward_validity_days=$10,track_purchase_amounts=coalesce($11,track_purchase_amounts) where id=$1`,
-        [shopId, empty(input.address), empty(input.phone), empty(input.hours), empty(input.website), empty(input.instagram), empty(input.contact_email), input.min_interval_minutes, empty(input.stamps_validity_months), empty(input.reward_validity_days), input.purchase_tracking === undefined ? null : input.purchase_tracking === 'amount'])
-      // Les cartes Wallet affichent le profil : on les met à jour.
-      await rows(`with changed as (update fidelia.cards set wallet_tag=wallet_tag,updated_at=clock_timestamp() where shop_id=$1 and archived_at is null returning id,version)
-        insert into fidelia.wallet_jobs(card_id,shop_id,version) select id,$1,version from changed on conflict(card_id) do update set version=excluded.version,next_at=now(),attempts=0`, [shopId])
-      return ok({ shop: await row(shopSelect + ' where s.id=$1', [shopId]) })
+      const shop = await inTransaction(async client => {
+        const updated = await row(`update fidelia.shops s set address=$2,phone=$3,hours=$4,website=$5,instagram=$6,contact_email=$7,
+            min_interval_minutes=$8,stamps_validity_months=$9,reward_validity_days=$10,track_purchase_amounts=coalesce($11,s.track_purchase_amounts),
+            name=coalesce($12,s.name),category=case when $13::text is null then s.category else nullif($13,'') end
+          from fidelia.staff st where s.id=$1 and not s.suspended and st.shop_id=s.id and st.user_id=$14 and st.role='manager'
+          returning ${shopColumns},s.current_program`,
+          [shopId, empty(input.address), empty(input.phone), empty(input.hours), empty(input.website), empty(input.instagram), empty(input.contact_email),
+            input.min_interval_minutes, empty(input.stamps_validity_months), empty(input.reward_validity_days),
+            input.purchase_tracking === undefined ? null : input.purchase_tracking === 'amount', input.name, input.category, actor], client)
+        if (!updated) return
+        // Même ordre de verrouillage que les autres mises à jour des cartes Wallet.
+        await client.query('select pg_advisory_xact_lock(1492026)')
+        await rows(`with changed as (update fidelia.cards set wallet_tag=wallet_tag,updated_at=clock_timestamp() where shop_id=$1 and archived_at is null returning id,version)
+          insert into fidelia.wallet_jobs(card_id,shop_id,version) select id,$1,version from changed on conflict(card_id) do update set version=excluded.version,next_at=now(),attempts=0`, [shopId], client)
+        return updated
+      })
+      return shop ? ok({ shop }) : fail('Accès refusé', 403)
     }
     if (body.action === 'shop-close') {
       if (z.string().trim().parse(body.confirm).toLowerCase() !== staff.name.toLowerCase()) return fail('Vérifiez : saisissez exactement le nom de l’établissement.', 422)
