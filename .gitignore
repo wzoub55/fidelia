@@ -1,0 +1,8 @@
+/node_modules
+/.next
+/.env*
+!/.env.example
+*.tsbuildinfo
+/.playwright-cli
+/.claude/settings.local.json
+/22.18

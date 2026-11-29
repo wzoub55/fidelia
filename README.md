@@ -1,0 +1,90 @@
+# Fidélia
+
+Carte de fidélité Apple Wallet / Google Wallet pour commerces de proximité. Le commerçant encaisse depuis une caisse web installable (PWA, future application Capacitor). Le client s’inscrit en scannant l’affiche du commerce, sans application ni mot de passe.
+
+**Pile** : Next.js 16 (App Router, TypeScript), PostgreSQL 16 (schéma `fidelia`, accès direct via `pg`), connexion de l’équipe par lien e-mail, Stripe, Resend, Twilio, Claude (assistant IA).
+
+## Ce que fait Fidélia
+
+| Domaine | Fonctions |
+| --- | --- |
+| Caisse | Scan du QR ou code court, recherche, montant d’achat facultatif, reprise des cartons papier, correction tracée, anti double-crédit (clé d’idempotence + version de carte) |
+| Programme | 19 modèles par métier, seuil, récompense, logo et couleur, versionnement par cycle |
+| Croissance | Tampons de bienvenue, parrainage (bonus au premier achat du filleul), anniversaire, heures bonus ×2/×3, lien d’avis Google, position du commerce (carte proposée à l’approche) |
+| Campagnes | **Notifications Wallet gratuites** sur l’écran verrouillé, e-mail, SMS avec devis, relances automatiques (anniversaire, cadeau proche, client absent), rédaction par IA |
+| Quartier | Partenariats entre commerces : chaque carte affiche les offres des voisins, page publique `/quartier/<slug>` |
+| Mesure | Deuxième visite à 45 jours, chiffre d’affaires fidèle, panier moyen, parrainages, meilleurs clients, bilan IA, vue multi-établissements |
+| Caisse connectée | `POST /api/caisse/v1/passages` avec clé d’API (SumUp, Zettle, Square, logiciel maison) |
+| Formules | Gratuit (jusqu’à 50 membres), Essentiel (30 € HT/an), Pro (automatisations, IA, heures bonus, API) |
+| Vie privée | Accords e-mail / SMS séparés et tracés, désactivation des notifications Wallet, export et suppression par le membre |
+
+## Démarrage
+
+Prérequis : Node.js 22.18+ et une base PostgreSQL 15+ (l’utilisateur doit pouvoir créer un schéma).
+
+```powershell
+npm.cmd ci
+Copy-Item .env.example .env
+```
+
+Renseignez au minimum `DATABASE_URL`, `APP_ORIGIN`, `MEMBER_SIGNING_SECRET`, `SESSION_SECRET` et `JOBS_SECRET`. Les secrets peuvent aussi aller dans `.env.local`, prioritaire et non versionné.
+
+```powershell
+npm.cmd run db:check
+npm.cmd run db:migrate
+npm.cmd run test:db
+npm.cmd run dev
+```
+
+- `db:check` exécute toutes les migrations dans une transaction puis l’annule.
+- `db:migrate` applique les fichiers de `db/migrations/` non encore appliqués (table `fidelia.schema_migrations`).
+- `test:db` rejoue 19 scénarios métier sur la vraie base dans une transaction annulée : inscription, bonus, parrainage, double appui, concurrence, heures bonus, cadeau, automatisations, notifications Wallet, API caisse, cloisonnement et RGPD.
+
+Sans Resend, en développement, les liens de connexion et de carte s’affichent dans la console du serveur. Les adresses listées dans `FIDELIA_ADMIN_EMAILS` deviennent administratrices de la plateforme à leur connexion.
+
+## Sécurité des données
+
+L’application se connecte avec un seul compte PostgreSQL. Le serveur vérifie l’appartenance de l’utilisateur à l’établissement avant toute lecture ou écriture, et filtre chaque requête par établissement. Les opérations de caisse passent par des fonctions SQL transactionnelles qui revérifient l’utilisateur déclaré pour la transaction (`fidelia_private.uid()`), ses droits, la clé d’idempotence et la version de la carte.
+
+## Prestataires
+
+| Fonction | Configuration |
+| --- | --- |
+| E-mail | `RESEND_API_KEY`, `MAIL_FROM`, `RESEND_WEBHOOK_SECRET`. Webhook : `/api/webhooks/resend`. |
+| Apple Wallet | Pass Type ID et certificat : `APPLE_*`. Vérifier sur iPhone l’installation, la mise à jour APNs et les notifications de message. |
+| Google Wallet | `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON`. Obtenir l’accès de publication avant diffusion. |
+| Stripe | `STRIPE_PRICE_ID` (Essentiel), `STRIPE_PRO_PRICE_ID` (facultatif), `STRIPE_SMS_PRICE_ID`, `SMS_PACK_CREDITS`, webhook `/api/webhooks/stripe`. |
+| SMS | `TWILIO_*`, `SMS_RATES` au format `+33:1,+262:5`. Webhook `/api/webhooks/twilio`. |
+| Assistant IA | `ANTHROPIC_API_KEY`. Modèle `claude-opus-5-5`, effort bas, repli automatique en cas de refus. Seules des statistiques anonymes sont envoyées. |
+
+## Exploitation
+
+- Le planificateur appelle `POST /api/jobs` chaque minute avec `Authorization: Bearer <JOBS_SECRET>`. La tâche lance les relances automatiques, met à jour les cartes Wallet, envoie les campagnes et purge les jetons expirés. `npm.cmd run jobs:once` lance un passage ponctuel.
+- Notifications Wallet : une diffusion manuelle par 20 heures et par commerce. Google applique ses propres limites de notification.
+- La formule gratuite couvre `shops.free_members` cartes actives (50 par défaut). Les campagnes exigent un abonnement.
+- Commerces fictifs : `npm.cmd run seed:demo -- --apply-demo` (variables `FIDELIA_DEMO_*`).
+
+## API caisse connectée
+
+```http
+POST /api/caisse/v1/passages
+Authorization: Bearer fid_…
+Content-Type: application/json
+
+{ "card": "C5A977577E", "amount_cents": 1850, "kind": "purchase", "idempotency_key": "uuid facultatif" }
+```
+
+Réponse : `{ "ok": true, "code": "…", "firstName": "…", "count": 4, "version": 7, "rewardAvailable": false }`. Une même `idempotency_key` ne crédite qu’une fois. La clé se génère dans **Croissance → Caisse connectée**.
+
+## Vérifications
+
+```powershell
+npm.cmd run typecheck
+npm.cmd test
+npm.cmd run test:db
+npm.cmd run build
+```
+
+## Mobile
+
+L’application vendeur se prépare pour Capacitor (APK/AAB Android depuis Windows, iOS via macOS/Xcode ou un service de build cloud). Le serveur Next.js reste nécessaire : il signe les cartes Wallet, sert les pages d’inscription client et reçoit les webhooks.

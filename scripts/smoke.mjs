@@ -1,0 +1,143 @@
+// Test d’intégration sur la vraie base : tout se déroule dans une transaction annulée à la fin.
+// npm run test:db
+import assert from 'node:assert/strict'
+import { readdir, readFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import pg from 'pg'
+import { databaseConfig } from './config.mjs'
+
+pg.types.setTypeParser(20, Number)
+const db = new pg.Client(databaseConfig())
+const q = async (text, params = []) => (await db.query(text, params)).rows
+const one = async (text, params = []) => (await q(text, params))[0]
+let step = 0
+const ok = label => console.log('✓ ' + String(++step).padStart(2, '0') + ' ' + label)
+async function rejects(text, params, expected) {
+  await db.query('savepoint expect')
+  try { await db.query(text, params); assert.fail('Erreur attendue : ' + expected) }
+  catch (error) { assert.match(error.message, expected); await db.query('rollback to savepoint expect') }
+}
+const as = user => db.query("select set_config('fidelia.user_id',$1,true)", [user])
+const operate = (shop, card, version, kind, extra = {}) => one('select fidelia.fidelia_operate(p_shop=>$1,p_card=>$2,p_key=>$3,p_version=>$4,p_kind=>$5,p_amount=>$6,p_reason=>$7,p_spend=>$8) as v',
+  [shop, card, extra.key ?? randomUUID(), version, kind, extra.amount ?? null, extra.reason ?? null, extra.spend ?? null])
+const card = id => one('select * from fidelia.cards where id=$1', [id])
+async function enroll(shop, email, enrollment) {
+  const hash = randomUUID()
+  assert.equal((await one('select fidelia.fidelia_member_request($1,$2,$3,$4) as sent', [shop, email, hash, JSON.stringify(enrollment)])).sent, true)
+  return (await one('select fidelia.fidelia_consume_member($1) as id', [hash])).id
+}
+
+try {
+  await db.connect()
+  await db.query('begin')
+  const done = new Set((await q("select name from fidelia.schema_migrations").catch(async () => { await db.query('rollback'); await db.query('begin'); return [] })).map(row => row.name))
+  const folder = new URL('../db/migrations/', import.meta.url)
+  for (const file of (await readdir(folder)).filter(name => name.endsWith('.sql')).sort()) if (!done.has(file)) await db.query(await readFile(new URL(file, folder), 'utf8'))
+  ok('Migrations appliquées dans la transaction de test')
+
+  const manager = (await one("insert into fidelia.users(email,email_confirmed_at) values('gerant.test@example.invalid',now()) returning id")).id
+  const seller = (await one("insert into fidelia.users(email,email_confirmed_at) values('vendeur.test@example.invalid',now()) returning id")).id
+  const shop = (await one("select fidelia.create_fidelia_shop(p_actor=>$1,p_email=>'gerant.test@example.invalid',p_name=>'Salon Test',p_slug=>$2,p_zone=>'Europe/Paris',p_template=>'salon') as id", [manager, 'salon-test-' + Date.now()])).id
+  await q("insert into fidelia.staff(shop_id,user_id,email,role) values($1,$2,'vendeur.test@example.invalid','seller')", [shop, seller])
+  await q('update fidelia.shops set billing_required=false where id=$1', [shop])
+  ok('Commerce créé (formule gratuite, bonus de bienvenue par défaut)')
+
+  const first = await enroll(shop, 'lina@example.invalid', { first: 'Lina', last: '', phone: '', email: true, sms: false, month: '', day: '', ref: '' })
+  assert.equal((await card(first)).count, 1)
+  ok('Inscription allégée (prénom + e-mail) et 1 tampon de bienvenue')
+
+  const today = await one("select extract(month from now() at time zone 'Europe/Paris')::int as m, extract(day from now() at time zone 'Europe/Paris')::int as d")
+  const referral = (await card(first)).referral_code
+  const second = await enroll(shop, 'sacha@example.invalid', { first: 'Sacha', email: false, sms: false, month: String(today.m), day: String(today.d), ref: referral })
+  assert.equal((await card(second)).referred_by, first)
+  ok('Parrainage enregistré à l’inscription du filleul')
+
+  await as(seller)
+  const key = randomUUID()
+  const v1 = (await operate(shop, second, 1, 'purchase', { key, spend: 1500 })).v
+  assert.equal((await card(second)).count, 2)
+  assert.equal((await card(first)).count, 2)
+  ok('Premier achat du filleul (15,00 €) : le parrain reçoit son bonus')
+  assert.equal((await operate(shop, second, 1, 'purchase', { key, spend: 1500 })).v, v1)
+  assert.equal((await one('select count(*) as n from fidelia.movements where card_id=$1 and kind=$2', [second, 'purchase'])).n, 1)
+  ok('Double appui : même clé, une seule opération')
+  await rejects('select fidelia.fidelia_operate(p_shop=>$1,p_card=>$2,p_key=>$3,p_version=>0,p_kind=>$4)', [shop, second, randomUUID(), 'purchase'], /actualisée/)
+  ok('Deux caisses sur une version périmée : refus « carte actualisée »')
+  await rejects("select fidelia.fidelia_operate(p_shop=>$1,p_card=>$2,p_key=>$3,p_version=>$4,p_kind=>'reversal',p_reason=>'erreur')", [shop, second, randomUUID(), v1], /Accès refusé/)
+  ok('Un vendeur ne peut pas corriger un mouvement')
+
+  await as(manager)
+  await q("select fidelia.fidelia_growth($1,$2,$3)", [manager, shop, JSON.stringify({ welcome_stamps: 1, referral_stamps: 1, birthday_stamps: 2, happy_hours: [{ days: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '23:59', multiplier: 2 }], review_url: 'https://g.page/r/test', partner_offer: '-10 % sur présentation', latitude: 48.85, longitude: 2.35 })])
+  await rejects('select fidelia.fidelia_growth($1,$2,$3)', [manager, shop, JSON.stringify({ welcome_stamps: 1, referral_stamps: 1, birthday_stamps: 1, happy_hours: [{ days: [9], start: '10:00', end: '09:00', multiplier: 5 }] })], /heures bonus/)
+  ok('Réglages de croissance validés (heures bonus invalides refusées)')
+  const c1 = await card(first)
+  await operate(shop, first, c1.version, 'purchase', { spend: 2000 })
+  assert.equal((await card(first)).count, 4)
+  assert.match((await one('select reason from fidelia.movements where card_id=$1 order by version desc limit 1', [first])).reason, /Bonus x2/)
+  ok('Heure bonus : un achat compte double')
+
+  const third = await enroll(shop, 'nora@example.invalid', { first: 'Nora', email: false, sms: false, month: '', day: '', ref: '' })
+  let c3 = await card(third)
+  await operate(shop, third, c3.version, 'paper', { amount: 3 })
+  assert.equal((await card(third)).count, 4)
+  c3 = await card(third)
+  await operate(shop, third, c3.version, 'reversal', { reason: 'Mauvais carton' })
+  assert.equal((await card(third)).count, 1)
+  ok('Reprise papier après le bonus, puis correction par le gérant')
+
+  let cFull = await card(first)
+  while (cFull.reward_id === null) { await operate(shop, first, cFull.version, 'purchase'); cFull = await card(first) }
+  assert.equal(cFull.count, 9)
+  await rejects('select fidelia.fidelia_operate(p_shop=>$1,p_card=>$2,p_key=>$3,p_version=>$4,p_kind=>$5)', [shop, first, randomUUID(), cFull.version, 'purchase'], /cadeau est déjà disponible/)
+  await operate(shop, first, cFull.version, 'reward')
+  assert.equal((await card(first)).count, 0)
+  ok('Carte pleine 9/9, cadeau remis, nouveau cycle à 0')
+
+  await q("insert into fidelia.automations(shop_id,kind,enabled,channel,days,message) values($1,'birthday',true,'wallet',30,'Joyeux anniversaire !')", [shop])
+  const before = (await card(second)).count
+  const ran = (await one("select fidelia.fidelia_run_automations('https://exemple.test') as n")).n
+  assert.equal(ran, 1)
+  assert.equal((await card(second)).count, before + 2)
+  assert.equal((await card(second)).wallet_message, 'Joyeux anniversaire !')
+  assert.equal((await one("select fidelia.fidelia_run_automations('https://exemple.test') as n")).n, 0)
+  ok('Automatisation anniversaire : 2 tampons + notification Wallet, une seule fois')
+
+  const sent = (await one("select fidelia.fidelia_wallet_broadcast($1,$2,$3,'all',30::smallint,'Test','Nouveautés cette semaine') as n", [randomUUID(), manager, shop])).n
+  assert.equal(sent, 3)
+  await rejects("select fidelia.fidelia_wallet_broadcast($1,$2,$3,'all',30::smallint,'Test','Encore')", [randomUUID(), manager, shop], /une notification Wallet par jour/)
+  await q('select fidelia.fidelia_wallet_optout($1)', [third])
+  assert.equal((await q("select * from fidelia.fidelia_wallet_targets($1,'all',30::smallint)", [shop])).length, 2)
+  ok('Notification Wallet gratuite : diffusion, limite quotidienne et désinscription')
+
+  const code = (await card(third)).code
+  const posKey = randomUUID()
+  const pos = (await one("select fidelia.fidelia_pos($1,$2,$3,$4,'purchase') as r", [shop, code, posKey, 990])).r
+  assert.equal(pos.count, (await card(third)).count)
+  assert.deepEqual((await one("select fidelia.fidelia_pos($1,$2,$3,$4,'purchase') as r", [shop, code, posKey, 990])).r.version, pos.version)
+  ok('API caisse connectée : passage par code avec montant, rejouable sans doublon')
+
+  const insights = (await one('select fidelia.fidelia_insights($1) as i', [shop])).i
+  assert.equal(insights.revenue30, 1500 + 2000 + 990)
+  assert.equal(insights.referralsConverted, 1)
+  ok('Indicateurs : chiffre d’affaires déclaré ' + insights.revenue30 / 100 + ' €, panier moyen, parrainages')
+
+  const other = (await one("select fidelia.create_fidelia_shop(p_actor=>$1,p_email=>'gerant.test@example.invalid',p_name=>'Snack Test',p_slug=>$2,p_zone=>'Europe/Paris',p_template=>'food') as id", [manager, 'snack-test-' + Date.now()])).id
+  await q('insert into fidelia.partnerships(requester,target,accepted_at) values($1,$2,now())', [shop, other])
+  await as(seller)
+  await rejects('select fidelia.fidelia_operate(p_shop=>$1,p_card=>$2,p_key=>$3,p_version=>0,p_kind=>$4)', [other, first, randomUUID(), 'purchase'], /Accès refusé/)
+  ok('Cloisonnement : le vendeur du salon n’a aucun accès au snack partenaire')
+
+  const free = await one('select fidelia_private.billing_allows($1,$2) as allowed', [other, 'campaign'])
+  assert.equal(free.allowed, false)
+  ok('Formule gratuite : campagnes réservées aux abonnés')
+
+  assert.equal((await one('select fidelia.fidelia_privacy($1,null,null,null,true) as done', [third])).done, true)
+  assert.equal((await card(third)).first_name, 'Membre')
+  ok('Suppression RGPD : carte anonymisée')
+  console.log('\nTous les scénarios passent. Transaction annulée : aucune donnée conservée.')
+} catch (error) {
+  console.error('\n✗ Échec : ' + (error.message ?? error)); process.exitCode = 1
+} finally {
+  await db.query('rollback').catch(() => {})
+  await db.end().catch(() => {})
+}

@@ -1,0 +1,89 @@
+import 'server-only'
+import Stripe from 'stripe'
+import { origin, row, rpc } from './db'
+import type { Plan } from './model'
+
+export function stripeClient() {
+  if (!process.env.STRIPE_SECRET_KEY) throw new Error('Paiement indisponible. Stripe doit être configuré.')
+  return new Stripe(process.env.STRIPE_SECRET_KEY, { maxNetworkRetries: 1, timeout: 10000 })
+}
+export function smsPack() {
+  const credits = Number(process.env.SMS_PACK_CREDITS)
+  const price = process.env.STRIPE_SMS_PRICE_ID
+  return price && Number.isInteger(credits) && credits > 0 ? { credits, price } : null
+}
+const prices = () => ({ essentiel: process.env.STRIPE_PRICE_ID, pro: process.env.STRIPE_PRO_PRICE_ID })
+/** La formule Pro n’est exigée que lorsqu’un tarif Pro est configuré. */
+export const proRequired = () => Boolean(process.env.STRIPE_PRO_PRICE_ID)
+
+export async function shopPlan(shop: string): Promise<Plan> {
+  const data = await row<{ is_demo: boolean; free_members: number; plan: string | null; status: string | null; paid_until: string | null }>(
+    'select s.is_demo,s.free_members,b.plan,b.status,b.paid_until from fidelia.shops s left join fidelia.billing b on b.shop_id=s.id where s.id=$1', [shop])
+  const paid = Boolean(data?.paid_until && new Date(data.paid_until) > new Date() && !['unpaid', 'incomplete', 'incomplete_expired', 'paused'].includes(data.status ?? ''))
+  const name = paid ? (data?.plan === 'pro' ? 'pro' : 'essentiel') : 'gratuit'
+  return { name, pro: Boolean(data?.is_demo) || !proRequired() || name === 'pro', freeMembers: data?.free_members ?? 50 }
+}
+export async function requirePro(shop: string) {
+  if (!(await shopPlan(shop)).pro) throw new Error('Abonnement requis : cette fonction fait partie de la formule Pro.')
+}
+
+export async function billingAction(shop: string, email: string, action: string, plan: 'essentiel' | 'pro' = 'essentiel') {
+  const current = await row<{ customer: string | null; subscription: string | null; status: string; paid_until: string | null; sms_credits: number; cancel_at_period_end: boolean; plan: string }>('select * from fidelia.billing where shop_id=$1', [shop])
+  if (action === 'billing-status') {
+    const config = await row('select grace_days,email_quota,billing_required,free_members from fidelia.shops where id=$1', [shop])
+    return { billing: current ?? null, config, enabled: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID), pro: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRO_PRICE_ID), smsPack: smsPack()?.credits, plan: await shopPlan(shop) }
+  }
+  const stripe = stripeClient()
+  const home = origin() + '/'
+  if (action === 'billing-portal') {
+    if (!current?.customer) throw new Error('Paiement : aucun compte de facturation.')
+    const portal = await stripe.billingPortal.sessions.create({ customer: current.customer, return_url: home })
+    return { url: portal.url }
+  }
+  if (action !== 'billing-checkout' && action !== 'billing-sms') throw new Error('Action inconnue.')
+  const payment = action === 'billing-sms'
+  const pack = smsPack()
+  const price = payment ? pack?.price : prices()[plan]
+  if (!price) throw new Error('Paiement non configuré.')
+  if (!payment && current?.subscription && ['active', 'trialing', 'past_due', 'unpaid', 'paused'].includes(current.status))
+    throw new Error('Paiement : gérez votre abonnement depuis le portail.')
+  const options: Stripe.Checkout.SessionCreateParams = {
+    mode: payment ? 'payment' : 'subscription', line_items: [{ price, quantity: 1 }],
+    success_url: home + '?paiement=confirme', cancel_url: home + '?paiement=annule',
+    client_reference_id: shop, metadata: { shop, purpose: payment ? 'sms' : 'subscription' },
+    ...(current?.customer ? { customer: current.customer } : { customer_email: email }),
+    ...(payment ? {} : { subscription_data: { metadata: { shop } } }),
+  }
+  const checkout = await stripe.checkout.sessions.create(options, { idempotencyKey: action + '-' + plan + '-' + shop + '-' + Math.floor(Date.now() / 600000) })
+  return { url: checkout.url }
+}
+export async function applyStripe(stripe: Stripe, event: Stripe.Event) {
+  const object = event.data.object
+  if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
+    const checkout = object as Stripe.Checkout.Session
+    if (checkout.metadata?.purpose === 'sms' && checkout.payment_status === 'paid') {
+      const pack = smsPack()
+      const lines = (await stripe.checkout.sessions.listLineItems(checkout.id, { limit: 2 })).data
+      if (!pack || !checkout.metadata.shop || lines.length !== 1 || lines[0].price?.id !== pack.price || lines[0].quantity !== 1) return
+      await rpc('fidelia_stripe', { p_event: event.id, p_shop: checkout.metadata.shop, p_created: event.created, p_customer: typeof checkout.customer === 'string' ? checkout.customer : null, p_subscription: null, p_status: null, p_until: null, p_cancel: false, p_checkout: checkout.id, p_credits: pack.credits })
+      return
+    }
+  }
+  let id: string | undefined
+  if (event.type.startsWith('customer.subscription.')) id = (object as Stripe.Subscription).id
+  if (event.type === 'checkout.session.completed') {
+    const checkout = object as Stripe.Checkout.Session
+    if (typeof checkout.subscription === 'string') id = checkout.subscription
+  }
+  if (!id) return
+  const subscription = await stripe.subscriptions.retrieve(id, { expand: ['latest_invoice'] })
+  const shop = subscription.metadata.shop
+  const known = prices()
+  const item = subscription.items.data.find(entry => entry.price.id === known.essentiel || (known.pro && entry.price.id === known.pro))
+  const period = item?.current_period_end
+  if (!shop || !period || !item) return
+  const latestInvoice = typeof subscription.latest_invoice === 'object' ? subscription.latest_invoice : null
+  const paid = subscription.status === 'trialing' || latestInvoice?.status === 'paid'
+  await rpc('fidelia_stripe', { p_event: event.id, p_shop: shop, p_created: event.created, p_customer: typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id, p_subscription: subscription.id, p_status: subscription.status, p_until: paid ? new Date(period * 1000).toISOString() : null, p_cancel: subscription.cancel_at_period_end, p_checkout: null, p_credits: 0 })
+  await rpc('fidelia_stripe_plan', { p_shop: shop, p_subscription: subscription.id, p_created: event.created, p_plan: item.price.id === known.pro ? 'pro' : 'essentiel' })
+}
