@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Rudia</string>
+    <string name="title_activity_main">Rudia</string>
+    <string name="package_name">fr.yuky.rudia</string>
+    <string name="custom_url_scheme">fr.yuky.rudia</string>
+</resources>

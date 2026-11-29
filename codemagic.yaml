@@ -1,0 +1,52 @@
+workflows:
+  rudia-ios-simulator:
+    name: Rudia iOS · simulateur
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    working_directory: mobile
+    environment:
+      xcode: latest
+      node: 22.18.0
+    scripts:
+      - name: Préparer les écrans et plugins
+        script: npm ci && npm run build && npx cap sync ios
+      - name: Compiler Rudia pour le simulateur
+        script: |
+          set -euo pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$CM_BUILD_DIR/ios-build" CODE_SIGNING_ALLOWED=NO build
+          mkdir -p "$CM_BUILD_DIR/release"
+          ditto -c -k --keepParent "$CM_BUILD_DIR/ios-build/Build/Products/Debug-iphonesimulator/App.app" "$CM_BUILD_DIR/release/Rudia-simulateur.zip"
+      - name: Capturer le premier écran sur iPhone
+        script: |
+          set -euo pipefail
+          PHONE=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; phones=[d for group in json.load(sys.stdin)["devices"].values() for d in group if d["name"].startswith("iPhone")];print(next((d for d in phones if d["name"] in ["iPhone 17 Pro","iPhone 16 Pro"]),phones[0])["udid"])')
+          xcrun simctl bootstatus "$PHONE" -b
+          xcrun simctl status_bar "$PHONE" override --time 09:41
+          xcrun simctl install "$PHONE" "$CM_BUILD_DIR/ios-build/Build/Products/Debug-iphonesimulator/App.app"
+          xcrun simctl launch "$PHONE" fr.yuky.rudia
+          sleep 6
+          xcrun simctl io "$PHONE" screenshot "$CM_BUILD_DIR/release/Rudia-iPhone.png"
+    artifacts:
+      - release/*
+  rudia-ios-store:
+    name: Rudia iOS · distribution signée
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    working_directory: mobile
+    environment:
+      xcode: latest
+      node: 22.18.0
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: fr.yuky.rudia
+    scripts:
+      - name: Préparer les écrans et plugins
+        script: npm ci && npm run build && npx cap sync ios
+      - name: Signer et exporter le paquet App Store
+        script: |
+          set -euo pipefail
+          xcode-project use-profiles
+          xcode-project build-ipa --project ios/App/App.xcodeproj --scheme App
+    artifacts:
+      - mobile/build/ios/ipa/*.ipa
+      - mobile/build/ios/xcarchive/*.xcarchive

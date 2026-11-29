@@ -3,6 +3,7 @@ node_modules
 .git
 .env*
 rudia.zip
+mobile
 output
 playwright-report
 test-results
