@@ -18,6 +18,8 @@ export async function POST(request: Request) {
     rows("delete from fidelia.member_requests where created_at<now()-interval '24 hours'"),
     rows("delete from fidelia.delivery_signals where received_at<now()-interval '30 days'"),
     rows("delete from fidelia.login_tokens where created_at<now()-interval '24 hours'"),
+    rows("delete from fidelia.invites where expires_at<now()"),
+    rows("delete from fidelia.admin_audit where at<now()-interval '6 months'"),
     rows("delete from fidelia.rate_hits where at<now()-interval '1 day'"),
     rows("delete from fidelia.notices where created_at<now()-interval '90 days'")])
   const failed = [...first, ...second].filter(item => item.status === 'rejected')
