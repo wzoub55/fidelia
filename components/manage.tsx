@@ -10,7 +10,7 @@ import { PassPreview } from './public-layout'
 import { ShareLink } from './share'
 import type { Dashboard, HappyHour, Shop } from '@/lib/model'
 import { TimezoneSelect } from './staff-access'
-import { ShopProfile } from './shop-profile'
+import { PurchaseTracking, ShopProfile } from './shop-profile'
 import { LogoCrop } from './logo-crop'
 import { findTemplate, templates } from '@/lib/templates'
 
@@ -24,9 +24,17 @@ const headings: Record<string, [string, string]> = {
   abonnement: ['Abonnement', 'Consultez votre formule et vos crédits SMS.'],
   admin: ['Administration', 'Gérez les établissements et vérifiez les intégrations.'],
 }
-export function TemplateSelect({ onPick }: { onPick?: (id: string) => void }) {
+function TemplateSelect({ onPick }: { onPick: (id: string) => void }) {
   const groups = [...new Set(templates.map(item => item.category))]
-  return <label>Modèle de programme<select name="template" defaultValue="salon" onChange={event => onPick?.(event.target.value)}>{groups.map(group => <optgroup key={group} label={group}>{templates.filter(item => item.category === group).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup>)}</select></label>
+  return <label>Modèle de programme<select name="template" defaultValue="salon" onChange={event => onPick(event.target.value)}>{groups.map(group => <optgroup key={group} label={group}>{templates.filter(item => item.category === group).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup>)}</select></label>
+}
+export function ShopCreationFields() {
+  return <>
+    <input type="hidden" name="template" value="custom" />
+    <label>Activité de l’établissement<input name="category" required minLength={2} maxLength={40} placeholder="Ex. Vente de pommes, barbier" /></label>
+    <PurchaseTracking />
+    <label>Achats nécessaires<input name="threshold" type="number" min={1} max={30} defaultValue={10} required /></label><label>Achat qui compte<input name="purchase" minLength={2} maxLength={100} placeholder="Ex. Tout achat de pommes" required /></label><label>Récompense<input name="reward" minLength={2} maxLength={100} placeholder="Ex. Un kilo de pommes offert" required /></label>
+  </>
 }
 export function Manage({ campaignSegment, view, dashboard, onRefresh, onClosed, onLogin }: { campaignSegment: string; view: string; dashboard?: Dashboard; onRefresh: () => void; onClosed: () => void; onLogin: () => void }) {
   const [title, description] = headings[view]
@@ -246,5 +254,5 @@ function Admin() {
   {admin && <div className="manage-item"><div><strong>Files de traitement</strong><small>Wallet · {admin.health.walletPending} en attente, {admin.health.walletRetrying} en reprise, {admin.health.walletFailed} en échec définitif</small><small>Campagnes · {admin.health.deliveryPending} en attente, {admin.health.deliveryUncertain} à rapprocher, {admin.health.deliveryFailed} échec(s) sur 24 h</small></div>{admin.health.walletFailed > 0 && <button className="btn outline" disabled={api.busy} onClick={() => {
     if (window.confirm('Relancer les tâches Wallet en échec ?')) void api.run(async () => { setAdmin(await api.call('admin-wallet-retry')) })
   }}>Relancer les tâches Wallet</button>}<button className="btn outline" onClick={() => void api.run(reload)}>Actualiser</button></div>}
-  </section><section className="panel manage-panel"><div className="panel-heading"><h2>Créer un établissement</h2></div><form className="stack" onSubmit={make}><label>Enseigne<input name="name" minLength={2} maxLength={60} required /></label><label>E-mail du premier gérant<input name="manager" type="email" required /></label><TemplateSelect /><TimezoneSelect /><label className="check"><input type="checkbox" name="demo" /> Établissement fictif</label><button className="btn primary" disabled={api.busy}>Créer et inviter <ArrowRight size={16} /></button></form></section></div></>
+  </section><section className="panel manage-panel"><div className="panel-heading"><h2>Créer un établissement</h2></div><form className="stack" onSubmit={make}><label>Enseigne<input name="name" minLength={2} maxLength={60} required /></label><label>E-mail du premier gérant<input name="manager" type="email" required /></label><ShopCreationFields /><TimezoneSelect /><label className="check"><input type="checkbox" name="demo" /> Établissement fictif</label><button className="btn primary" disabled={api.busy}>Créer et inviter <ArrowRight size={16} /></button></form></section></div></>
 }

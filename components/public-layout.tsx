@@ -4,7 +4,8 @@ import { Check, Gift, Store } from 'lucide-react'
 import { rewardReady } from '@/lib/card-rules'
 import type { CSSProperties, ReactNode } from 'react'
 
-export function PublicLayout({ children }: { children: ReactNode }) {
+export function PublicLayout({ children, shopColor }: { children: ReactNode; shopColor?: string }) {
+  if (shopColor) return <main className="public-page shop-public-page" style={{ '--shop-accent': shopColor, '--shop-accent-ink': cardInk(shopColor) } as CSSProperties}><div className="public-wrap">{children}</div></main>
   return <main className="public-page"><div className="public-wrap"><div className="public-header"><Image unoptimized src="/mark.svg" alt="" width="32" height="32" /><Image unoptimized className="brand-wordmark" src="/rudia-wordmark.svg" alt="Rudia" width="74" height="25" /><span>CARTE DE FIDÉLITÉ</span></div>{children}</div></main>
 }
 export function PassPreview({ name, logo, color, count, threshold, reward, first, qr, code }: { name: string; logo?: string | null; color: string; count: number; threshold: number; reward: string; first?: string; qr?: string; code?: string }) {

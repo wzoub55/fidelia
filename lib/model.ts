@@ -5,6 +5,7 @@ export type Shop = {
   latitude: number | null; longitude: number | null; partner_offer: string | null; category: string | null; is_demo: boolean; automation_hour: number
   address: string | null; phone: string | null; hours: string | null; website: string | null; instagram: string | null; contact_email: string | null
   min_interval_minutes: number; stamps_validity_months: number | null; reward_validity_days: number | null
+  track_purchase_amounts: boolean
 }
 export type Program = { id: string; shop_id: string; threshold: number; purchase: string; reward: string }
 export type Access = { role: 'manager' | 'seller'; paper: boolean; marketing: boolean; shop: Shop }

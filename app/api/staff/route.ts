@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
-import { asUser, cardSql, configured, movementSql, origin, row, rows, rpc, rpcValue } from '@/lib/db'
+import { asUser, cardSql, configured, inTransaction, movementSql, origin, row, rows, rpc, rpcValue } from '@/lib/db'
 import { consumeCode, currentUser, legacySessionCookie, requestLogin, sessionCookie, sessionOptions, sessionToken } from '@/lib/auth'
 import { features, markNoticesRead, notices } from '@/lib/features'
 import { loadCard, staffMemberAction } from '@/lib/staff-members'
@@ -23,6 +23,7 @@ const email = z.email().max(254).transform(value => value.toLowerCase())
 const name = z.string().trim().min(2).max(60)
 const zone = z.string().min(1).max(80)
 const template = z.enum(templateIds)
+const purchaseTracking = z.enum(['passage', 'amount']).optional()
 const bool = z.union([z.literal('on'), z.boolean()]).optional().transform(value => value === true || value === 'on')
 const stamps = z.coerce.number().int().min(0).max(10)
 const allowedMessages = ['Carte actualisée', 'Accès refusé', 'Carte introuvable', 'Fuseau horaire invalide', 'Un cadeau est déjà disponible', 'Aucun cadeau disponible', 'La reprise papier', 'Saisissez un motif', 'Aucun mouvement à corriger', 'Cette confirmation', 'Messagerie non configurée', 'Abonnement requis', 'Vérifiez', 'Campagne', 'Quota', 'Crédits', 'SMS', 'Paiement', 'Action inconnue', 'Connexion', 'Assistant IA', 'Partenariat', 'Stockage', 'Passage déjà validé', 'Inscriptions temporairement']
@@ -46,9 +47,9 @@ async function context(shop: string): Promise<ShopContext> {
 const access = (user: string) => rows<Access & { shop: Access['shop'] & { current_program: string } }>(
   `select st.role,st.paper,st.marketing,(select to_jsonb(x) from (${shopSelect} where s.id=st.shop_id) x) as shop
    from fidelia.staff st join fidelia.shops s on s.id=st.shop_id where st.user_id=$1 and not s.suspended order by st.created_at`, [user])
-async function staffInsights(shop: string, manager: boolean, days = 30) {
+async function staffInsights(shop: string, showAmounts: boolean, days = 30) {
   const insights = await rpcValue<Insights>('fidelia_insights', { p_shop: shop, p_days: days })
-  if (manager || !insights) return insights
+  if (showAmounts || !insights) return insights
   return { ...insights, revenueToday: null, revenue: null, basket: null, withAmount: null, top: [] }
 }
 
@@ -98,9 +99,9 @@ export async function POST(request: NextRequest) {
       const [program, members, movement, metrics, insights, plan, flags, inbox, total] = await Promise.all([
         row<Program>('select * from fidelia.programs where shop_id=$1 and id=$2', [shop.id, shop.current_program]),
         rows<Card>(cardSql('c.shop_id=$1') + ' order by c.created_at desc limit 50', [shop.id]),
-        rows(movementSql('m.shop_id=$1', manager) + ' order by m.occurred_at desc limit 100', [shop.id]),
+        rows(movementSql('m.shop_id=$1', manager && shop.track_purchase_amounts) + ' order by m.occurred_at desc limit 100', [shop.id]),
         rpcValue('fidelia_metrics', { p_shop: shop.id }),
-        staffInsights(shop.id, manager),
+        staffInsights(shop.id, manager && shop.track_purchase_amounts),
         shopPlan(shop.id),
         features(),
         notices(shop.id, actor),
@@ -112,14 +113,24 @@ export async function POST(request: NextRequest) {
       if (body.action === 'admin-create' && !isAdmin) return fail('Accès refusé', 403)
       const shopName = name.parse(body.name)
       const manager = body.action === 'admin-create' ? email.parse(body.manager) : undefined
-      const model = findTemplate(template.parse(body.template))
+      const tracking = purchaseTracking.parse(body.purchase_tracking)
+      const category = z.string().trim().max(40).optional().parse(body.category)
+      const model = body.template === 'custom' ? {
+        id: 'custom', color: '#663aca', category: name.parse(category),
+        threshold: z.coerce.number().int().min(1).max(30).parse(body.threshold),
+        purchase: z.string().trim().min(2).max(100).parse(body.purchase),
+        reward: z.string().trim().min(2).max(100).parse(body.reward),
+      } : findTemplate(template.parse(body.template))
       const slug = shopName.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'boutique'
       const demo = body.action === 'admin-create' ? bool.parse(body.demo) : false
-      const shop = await rpcValue<string>('create_fidelia_shop', { p_actor: actor, p_email: address, p_name: shopName, p_slug: slug + '-' + randomBytes(3).toString('hex'), p_zone: zone.parse(body.timezone), p_template: model.id === 'food' ? 'food' : 'salon', p_manager_email: manager, p_demo: demo })
-      // Le programme vient d’être créé, sans carte : on applique le modèle choisi.
-      await rows('update fidelia.programs p set threshold=$2,purchase=$3,reward=$4 from fidelia.shops s where s.id=$1 and p.id=s.current_program', [shop, model.threshold, model.purchase, model.reward])
-      await rows('update fidelia.shops set color=$2,category=$3 where id=$1', [shop, model.color, model.category])
-      return ok({ shop, ...(manager ? { sent: await inviteEmail(shop!, manager, 'manager') } : {}) })
+      const shop = await inTransaction(async client => {
+        const id = await rpcValue<string>('create_fidelia_shop', { p_actor: actor, p_email: address, p_name: shopName, p_slug: slug + '-' + randomBytes(3).toString('hex'), p_zone: zone.parse(body.timezone), p_template: model.id === 'food' ? 'food' : 'salon', p_manager_email: manager, p_demo: demo }, client)
+        if (!id) throw new Error('Établissement non créé.')
+        await rows('update fidelia.programs p set threshold=$2,purchase=$3,reward=$4 from fidelia.shops s where s.id=$1 and p.id=s.current_program', [id, model.threshold, model.purchase, model.reward], client)
+        await rows('update fidelia.shops set color=$2,category=$3,track_purchase_amounts=$4 where id=$1', [id, model.color, category || model.category, tracking === 'amount'], client)
+        return id
+      })
+      return ok({ shop, ...(manager ? { sent: await inviteEmail(shop, manager, 'manager') } : {}) })
     }
     if (['admin-list', 'admin-toggle', 'admin-email-approve', 'admin-wallet-retry'].includes(body.action)) {
       if (!isAdmin) return fail('Accès refusé', 403)
@@ -158,14 +169,15 @@ export async function POST(request: NextRequest) {
     if (body.action === 'network') {
       // Vue consolidée de tous les établissements que l’utilisateur gère.
       const managed = (await access(actor)).filter(item => item.role === 'manager')
-      const shops = await Promise.all(managed.map(async item => ({ id: item.shop.id, name: item.shop.name, metrics: await rpcValue('fidelia_metrics', { p_shop: item.shop.id }), insights: await rpcValue('fidelia_insights', { p_shop: item.shop.id }) })))
+      const shops = await Promise.all(managed.map(async item => ({ id: item.shop.id, name: item.shop.name, metrics: await rpcValue('fidelia_metrics', { p_shop: item.shop.id }), insights: await staffInsights(item.shop.id, item.shop.track_purchase_amounts) })))
       return ok({ shops })
     }
 
     const shopId = uuid.parse(body.shop)
-    const staff = await row<{ role: string; paper: boolean; marketing: boolean; name: string; slug: string }>('select st.role,st.paper,st.marketing,s.name,s.slug from fidelia.staff st join fidelia.shops s on s.id=st.shop_id where st.shop_id=$1 and st.user_id=$2 and not s.suspended', [shopId, actor])
+    const staff = await row<{ role: string; paper: boolean; marketing: boolean; name: string; slug: string; track_purchase_amounts: boolean }>('select st.role,st.paper,st.marketing,s.name,s.slug,s.track_purchase_amounts from fidelia.staff st join fidelia.shops s on s.id=st.shop_id where st.shop_id=$1 and st.user_id=$2 and not s.suspended', [shopId, actor])
     if (!staff) return fail('Accès refusé', 403)
     const manager = staff.role === 'manager'
+    const showAmounts = manager && staff.track_purchase_amounts
 
     if (body.action === 'search' || body.action === 'card' || body.action === 'operate') {
       if (body.action === 'operate') {
@@ -177,11 +189,11 @@ export async function POST(request: NextRequest) {
           if (error instanceof Error && error.message.includes('actualisée')) return fail(error.message, 409)
           throw error
         }
-        return loadCard(shopId, id, manager)
+        return loadCard(shopId, id, showAmounts)
       }
       const lookup = z.string().trim().max(180).parse(body.query).replace(/^(?:rudia|fidelia):/i, '')
       const ids = (await rpc<{ fidelia_lookup: string }>('fidelia_lookup', { p_actor: actor, p_shop: shopId, p_query: lookup, p_filter: body.action === 'card' ? 'all' : z.enum(['all', 'near', 'reward']).parse(body.filter), p_exact: body.action === 'card' })).map(item => item.fidelia_lookup)
-      if (body.action === 'card') return ids.length ? loadCard(shopId, ids[0], manager) : ok({ card: null })
+      if (body.action === 'card') return ids.length ? loadCard(shopId, ids[0], showAmounts) : ok({ card: null })
       if (!ids.length) return ok({ cards: [] })
       return ok({ cards: await rows(cardSql('c.shop_id=$1 and c.id=any($2::uuid[])') + ' order by c.created_at desc', [shopId, ids]) })
     }
@@ -195,11 +207,11 @@ export async function POST(request: NextRequest) {
       // Rafraîchissement léger après un passage : compteurs du jour et journal, sans recharger les membres.
       const [metrics, movement] = await Promise.all([
         rpcValue('fidelia_metrics', { p_shop: shopId }),
-        rows(movementSql('m.shop_id=$1', manager) + ' order by m.occurred_at desc limit 100', [shopId]),
+        rows(movementSql('m.shop_id=$1', showAmounts) + ' order by m.occurred_at desc limit 100', [shopId]),
       ])
       return ok({ metrics, movement })
     }
-    if (body.action === 'insights') return ok({ insights: await staffInsights(shopId, manager, insightDays.parse(body.days)) })
+    if (body.action === 'insights') return ok({ insights: await staffInsights(shopId, showAmounts, insightDays.parse(body.days)) })
     if (body.action === 'team-leave') {
       const conflict = await rpcValue<string>('rudia_remove_staff', { p_shop: shopId, p_actor: actor, p_target: actor })
       if (conflict) return fail(conflict, 409)
@@ -218,14 +230,15 @@ export async function POST(request: NextRequest) {
     if (!manager) return fail('Accès refusé', 403)
     if (body.action === 'profile-save') {
       const input = z.object({
+        purchase_tracking: purchaseTracking,
         address: z.string().trim().max(160), phone: z.string().trim().max(30), hours: z.string().trim().max(300),
         website: z.union([z.literal(''), z.url({ protocol: /^https$/ })]), instagram: z.string().trim().max(60).transform(value => value.replace(/^@/, '')),
         contact_email: z.union([z.literal(''), email]), min_interval_minutes: z.coerce.number().int().min(0).max(1440),
         stamps_validity_months: z.union([z.literal(''), z.literal(null), z.coerce.number().int().min(1).max(36)]), reward_validity_days: z.union([z.literal(''), z.literal(null), z.coerce.number().int().min(7).max(365)]),
       }).parse(body)
       const empty = (value: unknown) => value === '' || value === null ? null : value
-      await rows(`update fidelia.shops set address=$2,phone=$3,hours=$4,website=$5,instagram=$6,contact_email=$7,min_interval_minutes=$8,stamps_validity_months=$9,reward_validity_days=$10 where id=$1`,
-        [shopId, empty(input.address), empty(input.phone), empty(input.hours), empty(input.website), empty(input.instagram), empty(input.contact_email), input.min_interval_minutes, empty(input.stamps_validity_months), empty(input.reward_validity_days)])
+      await rows(`update fidelia.shops set address=$2,phone=$3,hours=$4,website=$5,instagram=$6,contact_email=$7,min_interval_minutes=$8,stamps_validity_months=$9,reward_validity_days=$10,track_purchase_amounts=coalesce($11,track_purchase_amounts) where id=$1`,
+        [shopId, empty(input.address), empty(input.phone), empty(input.hours), empty(input.website), empty(input.instagram), empty(input.contact_email), input.min_interval_minutes, empty(input.stamps_validity_months), empty(input.reward_validity_days), input.purchase_tracking === undefined ? null : input.purchase_tracking === 'amount'])
       // Les cartes Wallet affichent le profil : on les met à jour.
       await rows(`with changed as (update fidelia.cards set wallet_tag=wallet_tag,updated_at=clock_timestamp() where shop_id=$1 and archived_at is null returning id,version)
         insert into fidelia.wallet_jobs(card_id,shop_id,version) select id,$1,version from changed on conflict(card_id) do update set version=excluded.version,next_at=now(),attempts=0`, [shopId])
@@ -310,7 +323,7 @@ export async function POST(request: NextRequest) {
     }
     if (body.action === 'ai-report') {
       await requirePro(shopId)
-      const [metrics, insights] = await Promise.all([rpcValue<Record<string, unknown>>('fidelia_metrics', { p_shop: shopId }), rpcValue<Record<string, unknown>>('fidelia_insights', { p_shop: shopId })])
+      const [metrics, insights] = await Promise.all([rpcValue<Record<string, unknown>>('fidelia_metrics', { p_shop: shopId }), staffInsights(shopId, showAmounts)])
       const { top, ...anonymous } = insights ?? {}
       void top
       return ok({ text: await monthlyReport(await context(shopId), { ...metrics, ...anonymous }) })

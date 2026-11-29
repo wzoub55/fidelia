@@ -29,7 +29,7 @@ export default async function MemberCard({ params, searchParams }: { params: Pro
   const apple = enabled.apple && device !== 'google'
   const google = enabled.googlePublic && device !== 'apple'
   const share = referralLink(card)
-  return <PublicLayout><section className="panel public-panel stack">
+  return <PublicLayout shopColor={card.shop.color}><section className="panel public-panel stack">
     <div><h1>{bienvenue ? 'Bienvenue ' : 'Bonjour '}{card.first_name}</h1><p className="muted">{bienvenue ? 'Votre carte est prête. Ajoutez-la à votre téléphone puis présentez-la au comptoir.' : 'Présentez votre carte au comptoir pour compter votre prochain achat.'}</p></div>
     {verifie && <p className="toast" role="status"><MailCheck size={16} />Adresse e-mail confirmée.</p>}
     {!card.email_verified_at && courriel === "indisponible" && <p role="status">Votre carte fonctionne. L’e-mail de confirmation n’a pas pu être envoyé. Réessayez depuis « Ouvrir sur un autre téléphone ».</p>}

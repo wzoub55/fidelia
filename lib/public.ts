@@ -12,7 +12,7 @@ export type WalletCard = Card & {
   archived_at: string | null; shop_id: string; scan_token: string; apple_token: string; wallet_tag: number; updated_at: string
   wallet_message: string | null; wallet_message_at: string | null; wallet_added_at: string | null; email_verified_at: string | null; shop: Shop; partners: Partner[]
 }
-const shopFields = 's.id,s.name,s.slug,s.color,s.timezone,s.booking_url,s.suspended,s.welcome_stamps,s.referral_stamps,s.birthday_stamps,s.happy_hours,s.review_url,s.latitude,s.longitude,s.partner_offer,s.category,s.is_demo,s.automation_hour,s.address,s.phone,s.hours,s.website,s.instagram,s.contact_email,s.min_interval_minutes,s.stamps_validity_months,s.reward_validity_days'
+const shopFields = 's.id,s.name,s.slug,s.color,s.timezone,s.booking_url,s.suspended,s.welcome_stamps,s.referral_stamps,s.birthday_stamps,s.happy_hours,s.review_url,s.latitude,s.longitude,s.partner_offer,s.category,s.is_demo,s.automation_hour,s.address,s.phone,s.hours,s.website,s.instagram,s.contact_email,s.min_interval_minutes,s.stamps_validity_months,s.reward_validity_days,s.track_purchase_amounts'
 /** Le logo (base64, jusqu’à 100 Ko) n’est pas recopié dans les réponses : on renvoie son adresse versionnée. */
 export const shopColumns = shopFields + ",case when s.logo is null then null else '/api/wallet/image/'||s.id||'/logo?v='||left(md5(s.logo),10) end as logo"
 const walletShopColumns = shopFields + ',s.logo'

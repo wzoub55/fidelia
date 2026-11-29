@@ -25,6 +25,7 @@ export function ShopProfile({ shop, onRefresh, onClosed }: { shop: Shop; onRefre
         <label>Identifiant Instagram<input name="instagram" maxLength={60} defaultValue={shop.instagram ?? ''} /></label>
         <label>Adresse de réponse aux e-mails<input name="contact_email" type="email" maxLength={254} defaultValue={shop.contact_email ?? ''} /></label>
         <h3>Règles de fidélité</h3>
+        <PurchaseTracking defaultValue={shop.track_purchase_amounts ? 'amount' : 'passage'} key={shop.id} />
         <label>Délai minimal entre deux passages (minutes)<input name="min_interval_minutes" type="number" min={0} max={1440} defaultValue={shop.min_interval_minutes} required /></label>
         <label>Validité des tampons (mois sans visite)<input name="stamps_validity_months" type="number" min={1} max={36} defaultValue={shop.stamps_validity_months ?? ''} /></label>
         <label>Validité des cadeaux (jours après obtention)<input name="reward_validity_days" type="number" min={7} max={365} defaultValue={shop.reward_validity_days ?? ''} /></label>
@@ -44,4 +45,11 @@ export function ShopProfile({ shop, onRefresh, onClosed }: { shop: Shop; onRefre
       </details>
     </section>
   </div>
+}
+
+export function PurchaseTracking({ defaultValue = 'passage' }: { defaultValue?: 'passage' | 'amount' }) {
+  return <label>Suivi en caisse<select name="purchase_tracking" defaultValue={defaultValue}>
+    <option value="passage">Passages uniquement</option>
+    <option value="amount">Passages et montants dépensés</option>
+  </select><small className="muted">Chaque passage éligible crédite un tampon selon les règles du programme. Le suivi des montants ajoute une saisie facultative en caisse.</small></label>
 }

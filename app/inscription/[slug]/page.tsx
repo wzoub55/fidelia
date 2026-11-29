@@ -3,24 +3,41 @@ import { cardInk } from '@/lib/card-contrast'
 import Image from 'next/image'
 import { notFound } from 'next/navigation'
 import type { CSSProperties } from 'react'
+import { cache } from 'react'
+import type { Metadata, Viewport } from 'next'
 import { ChevronRight, Gift, KeyRound, ShieldCheck, Sparkles, Store } from 'lucide-react'
 import { enrollmentFull, publicShop } from '@/lib/public'
+import { origin } from '@/lib/db'
 import { features } from '@/lib/features'
 import { PublicLayout } from '@/components/public-layout'
 export const dynamic = 'force-dynamic'
+
+const enrollmentShop = cache(publicShop)
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const shop = await enrollmentShop((await params).slug)
+  const title = shop ? 'Carte de fidélité · ' + shop.name : 'Carte de fidélité'
+  const description = shop ? 'Créez votre carte de fidélité chez ' + shop.name + '.' : 'Créez votre carte de fidélité.'
+  return { title, description, manifest: null, icons: shop?.logo ? { icon: shop.logo, apple: shop.logo } : [], openGraph: { title, description, images: shop?.logo ? [new URL(shop.logo, origin())] : [] } }
+}
+
+export async function generateViewport({ params }: { params: Promise<{ slug: string }> }): Promise<Viewport> {
+  const shop = await enrollmentShop((await params).slug)
+  return { themeColor: shop?.color ?? '#fafafa', width: 'device-width', initialScale: 1 }
+}
 
 const months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 export default async function Enroll({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ mode?: string; error?: string; parrain?: string; expire?: string; voisin?: string }> }) {
   const { slug } = await params
   const { mode, error, parrain, expire, voisin } = await searchParams
-  const shop = await publicShop(slug)
+  const shop = await enrollmentShop(slug)
   if (!shop) notFound()
   const flags = await features()
   const recover = mode === 'recuperer'
   const full = !recover && await enrollmentFull(shop.id)
   const ref = parrain && /^[a-z0-9]{8}$/.test(parrain) ? parrain : ''
   const { threshold, purchase, reward } = shop.program
-  return <PublicLayout><section className="panel public-panel enroll">
+  return <PublicLayout shopColor={shop.color}><section className="panel public-panel enroll">
     <div className="shop-hero" style={{ '--card-ink': cardInk(shop.color), '--card-color': shop.color } as CSSProperties}>
       <div className="shop-hero-brand">{shop.logo ? <Image unoptimized src={shop.logo} alt="" width="44" height="44" /> : <span><Store size={22} /></span>}<strong>{shop.name}</strong></div>
       {recover ? <><h1>Retrouver ma carte</h1><p>Recevez un lien temporaire par e-mail pour ouvrir votre carte sur ce téléphone.</p></>
