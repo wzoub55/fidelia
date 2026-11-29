@@ -4,6 +4,7 @@ import { createHash, timingSafeEqual, X509Certificate } from 'node:crypto'
 import { importPKCS8, SignJWT } from 'jose'
 import { PKPass } from 'passkit-generator'
 import sharp from 'sharp'
+import { cardInk } from './card-contrast'
 import { origin, rows, rpc } from './db'
 import { logoBytes } from './storage'
 import { progressText, walletCard, type WalletCard } from './public'
@@ -41,22 +42,20 @@ export const cardBarcode = (card: WalletCard) => 'rudia:' + card.scan_token
 export const referralLink = (card: Pick<WalletCard, 'referral_code' | 'shop'>) => origin() + '/inscription/' + card.shop.slug + '?parrain=' + card.referral_code
 function xml(value: string) { return value.replace(/[&<>"']/g, x => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[x]!)) }
 export function stampArt(color: string, count: number, threshold: number) {
-  const cols = Math.min(Math.ceil((threshold + 1) / 2), 9)
-  const rows = Math.ceil((threshold + 1) / cols)
+  const cols = Math.min(Math.ceil(threshold / (threshold > 4 ? 2 : 1)), 6)
+  const rows = Math.ceil(threshold / cols)
   const dx = 680 / cols
-  const dy = 208 / rows
-  const r = Math.min(32, dx / 2 - 5, dy / 2 - 6)
-  const stamps = Array.from({ length: threshold + 1 }, (_, n) => {
+  const dy = 192 / rows
+  const r = Math.min(32, dx / 2 - 5, dy / 2 - 5)
+  const ink = cardInk(color)
+  const stamps = Array.from({ length: threshold }, (_, n) => {
     const x = 64 + (n % cols + .5) * dx
-    const y = 16 + (Math.floor(n / cols) + .5) * dy
-    const gift = n === threshold
-    const filled = n < count || gift && count === threshold
-    const ink = filled ? '#3d266c' : '#fff'
-    const symbol = gift ? '<path d="M-10 0h20v10h-20z M-12-5h24v5h-24z M0-5v15 M0-5c-15 0-7-11 0 0 7-11 15 0 0 0" fill="none" stroke="' + ink + '" stroke-width="2" />'
-      : filled ? '<path d="M-9 0l6 6 12-12" fill="none" stroke="' + ink + '" stroke-width="3" stroke-linecap="round"/>' : ''
-    return '<g transform="translate(' + x + ' ' + y + ')"><circle r="' + r + '" fill="' + (filled ? '#fff' : '#ffffff35') + '" stroke="#fff" stroke-width="1.5" />' + symbol + '</g>'
+    const y = 2 + (Math.floor(n / cols) + .5) * dy
+    const filled = n < count
+    const symbol = filled ? '<path d="M-9 0l6 6 12-12" fill="none" stroke="' + xml(color) + '" stroke-width="3" stroke-linecap="round"/>' : ''
+    return '<g transform="translate(' + x + ' ' + y + ')"><circle r="' + r + '" fill="' + (filled ? ink : 'none') + '" stroke="' + ink + '" stroke-width="2"/>' + symbol + '</g>'
   }).join('')
-  return sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 808 240" width="808" height="240"><rect width="808" height="240" fill="' + xml(color) + '"/>' + stamps + '</svg>')).png().toBuffer()
+  return sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 808 240" width="808" height="240"><rect width="808" height="240" fill="' + xml(color) + '"/>' + stamps + '<rect y="206" width="808" height="34" fill="' + ink + '" opacity=".12"/></svg>')).png().toBuffer()
 }
 export async function logoArt(name: string, color: string, logo?: string | null, size = 160) {
   const generated = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><rect width="160" height="160" fill="' + xml(color) + '" /><text x="80" y="109" font-size="73" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="white">' + xml(Array.from(name)[0]?.toUpperCase() ?? 'F') + '</text></svg>')
@@ -81,19 +80,20 @@ export async function applePass(card: WalletCard) {
     logoArt(card.shop.name, card.shop.color, card.shop.logo, 29), logoArt(card.shop.name, card.shop.color, card.shop.logo, 58),
     stampArt(card.shop.color, card.count, card.program.threshold), logoArt(card.shop.name, card.shop.color, card.shop.logo, 112),
   ])
+  const textColor = cardInk(card.shop.color) === '#ffffff' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)'
   const rgb = card.shop.color.slice(1).match(/.{2}/g)!.map(part => parseInt(part, 16)).join(', ')
   const [strip1x, strip2x, strip3x] = await Promise.all([1, 2, 3].map(scale => sharp(strip).resize(375 * scale, 144 * scale, { fit: 'contain', background: card.shop.color }).png().toBuffer()))
   const pass = new PKPass({ 'icon.png': icon, 'icon@2x.png': retina, 'logo@2x.png': logo, 'strip@2x.png': strip2x,
     'strip.png': strip1x, 'strip@3x.png': strip3x }, appleCertificates(), {
     formatVersion: 1, serialNumber: card.id, description: 'Carte de fidélité de ' + card.shop.name, organizationName: card.shop.name,
     passTypeIdentifier: process.env.APPLE_PASS_TYPE_ID!, teamIdentifier: process.env.APPLE_TEAM_ID!,
-    logoText: card.shop.name, backgroundColor: 'rgb(' + rgb + ')', foregroundColor: 'rgb(255, 255, 255)', labelColor: 'rgb(242, 237, 255)',
+    logoText: card.shop.name, backgroundColor: 'rgb(' + rgb + ')', foregroundColor: textColor, labelColor: textColor,
     webServiceURL: origin() + '/api/wallet/apple/service', authenticationToken: card.apple_token,
     voided: card.shop.suspended || Boolean(card.archived_at),
   })
   pass.type = 'storeCard'
-  pass.secondaryFields.push({ key: 'count', label: 'PASSAGES PAYÉS', value: card.count + '/' + card.program.threshold, changeMessage: 'Passages payés : %@' }, { key: 'first', label: 'MEMBRE', value: card.first_name })
-  pass.auxiliaryFields.push({ key: 'reward', label: card.count === card.program.threshold ? 'CADEAU DISPONIBLE' : 'CADEAU', value: card.program.reward })
+  pass.headerFields.push({ key: 'count', label: 'PASSAGES PAYÉS', value: card.count + '/' + card.program.threshold, changeMessage: 'Passages payés : %@' })
+  pass.secondaryFields.push({ key: 'reward', label: card.count === card.program.threshold ? 'CADEAU DISPONIBLE' : 'CADEAU', value: card.program.reward }, { key: 'first', label: 'MEMBRE', value: card.first_name })
   // Un changement de valeur du champ « news » déclenche une notification sur l’écran verrouillé (gratuit).
   // Le champ existe dès l’ajout : Apple ne notifie qu’un changement de valeur, pas l’apparition d’un champ.
   // Sans message, le champ n’a pas de changeMessage : l’expiration d’un message (7 jours) ne notifie pas le client.
@@ -200,7 +200,7 @@ export async function syncGoogle(card: WalletCard, create = false) {
     id: objectId, classId, state: card.shop.suspended || card.archived_at ? 'INACTIVE' : 'ACTIVE', accountName: card.first_name, accountId: card.code,
     barcode: { type: 'QR_CODE', value: cardBarcode(card), alternateText: card.code },
     loyaltyPoints: { label: 'Achats', balance: { string: card.count + '/' + card.program.threshold } },
-    heroImage: googleImage(base + '/' + card.program.id + '?count=' + card.count + '&brand=' + card.wallet_tag, 'Progression'),
+    heroImage: googleImage(base + '/' + card.program.id + '?v=3&count=' + card.count + '&brand=' + card.wallet_tag, 'Progression'),
     textModulesData: [{ id: 'reward', header: progressText(card), body: card.program.reward }, { id: 'purchase', header: 'Achat éligible', body: card.program.purchase },
       ...shopProfileFields(card).filter(field => field.id !== 'website' && field.id !== 'instagram'),
       ...card.partners.filter(item => item.offer).slice(0, 3).map((item, index) => ({ id: 'partner' + index, header: 'Partenaire · ' + item.name, body: item.offer }))],

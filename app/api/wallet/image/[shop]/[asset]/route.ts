@@ -18,6 +18,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const program = await row<{ threshold: number }>('select threshold from fidelia.programs where id=$1 and shop_id=$2', [asset, shop])
   const count = Number(request.nextUrl.searchParams.get('count'))
   if (!program || !Number.isInteger(count) || count < 0 || count > program.threshold) return new Response(null, { status: 404 })
-  return renderedPublicImage(request, ['stamps-v1', brand.color, count, program.threshold],
+  return renderedPublicImage(request, ['stamps-v3', brand.color, count, program.threshold],
     () => stampArt(brand.color, count, program.threshold))
 }
