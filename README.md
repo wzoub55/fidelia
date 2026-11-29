@@ -38,7 +38,7 @@ npm.cmd run dev
 
 - `db:check` exécute toutes les migrations dans une transaction puis l’annule.
 - `db:migrate` applique les fichiers de `db/migrations/` non encore appliqués (table `fidelia.schema_migrations`).
-- `test:db` rejoue 20 scénarios métier sur la vraie base dans une transaction annulée : inscription, bonus, parrainage, double appui, concurrence, heures bonus, cadeau, automatisations, notifications Wallet, API caisse, cloisonnement et RGPD.
+- `test:db` rejoue 22 scénarios métier sur la vraie base dans une transaction annulée : inscription, bonus, parrainage, double appui, concurrence, heures bonus, cadeau, automatisations, notifications Wallet, API caisse, cloisonnement et RGPD.
 
 Sans Resend, en développement, les liens de connexion et de carte s’affichent dans la console du serveur. Les adresses listées dans `FIDELIA_ADMIN_EMAILS` deviennent administratrices de la plateforme à leur connexion.
 
@@ -65,9 +65,10 @@ L’application se connecte avec un seul compte PostgreSQL. Le serveur vérifie 
 
 | Fonction | Configuration |
 | --- | --- |
-| E-mail | `RESEND_API_KEY`, `MAIL_FROM`, `RESEND_WEBHOOK_SECRET`. Webhook : `/api/webhooks/resend`. |
+| E-mail | SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`) en priorité, sinon Resend (`RESEND_API_KEY`, `MAIL_FROM`, webhook `/api/webhooks/resend`). `npm run mail:test -- adresse` envoie un e-mail de test. En développement, les adresses fictives (.local, .test, .invalid, example.*) ne partent jamais. |
+| Logos | Cloudflare R2 : `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`. `npm run storage:setup` vérifie les droits, crée le bucket s’il manque et migre les logos encore stockés en base. Le bucket reste privé : le serveur sert les images. |
 | Apple Wallet | Pass Type ID et certificat : `APPLE_*`. Vérifier sur iPhone l’installation, la mise à jour APNs et les notifications de message. |
-| Google Wallet | `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON`. Obtenir l’accès de publication avant diffusion. |
+| Google Wallet | `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON`. Obtenir l’accès de publication avant diffusion. L’ajout d’une carte est confirmé par le rappel `/api/wallet/google/callback` puis relu auprès de Google (`hasUsers`). |
 | Stripe | `STRIPE_PRICE_ID` (Essentiel), `STRIPE_PRO_PRICE_ID` (facultatif), `STRIPE_SMS_PRICE_ID`, `SMS_PACK_CREDITS`, webhook `/api/webhooks/stripe`. |
 | SMS | `TWILIO_*`, `SMS_RATES` au format `+33:1,+262:5`. Webhook `/api/webhooks/twilio`. |
 | Assistant IA | `ANTHROPIC_API_KEY`. Modèle `claude-opus-5-5`, effort bas, repli automatique en cas de refus. Seules des statistiques anonymes sont envoyées. |

@@ -1,4 +1,4 @@
-import { configured, rows } from '@/lib/db'
+import { configured, rows, rpcValue } from '@/lib/db'
 import { matchSecret, runWalletJobs } from '@/lib/wallet'
 import { runAutomations, runCampaignJobs } from '@/lib/campaigns'
 import { runManagerNotices } from '@/lib/notify'
@@ -8,7 +8,7 @@ export async function POST(request: Request) {
   if (!configured() || !process.env.JOBS_SECRET || process.env.JOBS_SECRET.length < 32) return new Response(null, { status: 503 })
   if (!matchSecret(request.headers.get('authorization') ?? '', 'Bearer ' + process.env.JOBS_SECRET)) return new Response(null, { status: 401 })
   // Les automatisations alimentent les files Wallet et e-mail avant leur traitement.
-  const automations = await Promise.allSettled([runAutomations()])
+  const automations = await Promise.allSettled([runAutomations(), rpcValue('fidelia_expire_wallet_messages'), rpcValue('fidelia_purge_unverified')])
   const result = await Promise.allSettled([runWalletJobs(), runCampaignJobs(), runManagerNotices(),
     rows("delete from fidelia.member_requests where created_at<now()-interval '24 hours'"),
     rows("delete from fidelia.delivery_signals where received_at<now()-interval '30 days'"),

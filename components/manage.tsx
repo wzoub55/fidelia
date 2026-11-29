@@ -89,7 +89,7 @@ function Program({ dashboard, onRefresh }: { dashboard: Dashboard; onRefresh: ()
         {logo && <button type="button" className="btn outline" onClick={() => setLogo('')}>Retirer le logo</button>}
         <label>Fuseau horaire<input name="timezone" defaultValue={shop.timezone} required /></label>
         <label>Lien de réservation ou de commande<input name="booking" type="url" defaultValue={shop.booking_url ?? ''} placeholder="https://..." /></label>
-        <button className="btn primary" disabled={api.busy}>Enregistrer le programme <ArrowRight size={16} /></button>
+        <div className="sticky-actions"><button className="btn primary" disabled={api.busy}>Enregistrer le programme <ArrowRight size={16} /></button></div>
       </form>
     </section>
     <section className="panel manage-panel"><div className="panel-heading"><div><h2>Aperçu de la carte</h2><p>Composition indicative pour Apple Wallet et Google Wallet.</p></div><div className="feature-icon"><Gift size={19} /></div></div>
@@ -123,21 +123,31 @@ function Growth({ dashboard, onRefresh }: { dashboard: Dashboard; onRefresh: () 
   return <div className="manage-grid">
     <section className="panel manage-panel"><div className="panel-heading"><div><h2>Moteurs d’adhésion</h2><p>Les clients reçoivent ces bonus automatiquement.</p></div><div className="feature-icon"><Rocket size={19} /></div></div>
       {api.status}<form className="stack" onSubmit={save} key={shop.id + shop.welcome_stamps + shop.review_url}>
-        <div className="field-row"><label>Tampons offerts à l’inscription<input name="welcome" type="number" min={0} max={10} defaultValue={shop.welcome_stamps} /></label><label>Tampons au parrain<input name="referral" type="number" min={0} max={10} defaultValue={shop.referral_stamps} /></label></div>
-        <small className="muted">Le parrain reçoit ses tampons au premier achat du filleul. Ils restent acquis même si cet achat est corrigé ensuite ; le gérant peut les retirer par une correction sur la carte du parrain.</small>
-        <label>Tampons offerts le jour de l’anniversaire<input name="birthday" type="number" min={0} max={10} defaultValue={shop.birthday_stamps} /></label>
-        <div className="stack"><strong><Clock3 size={15} /> Heures bonus (heures creuses) <ProBadge dashboard={dashboard} /></strong><small className="muted">Un passage compte double ou triple sur ces créneaux. Idéal pour remplir le mardi après-midi.</small>
-          {hours.map((rule, index) => <div className="manage-item" key={index}><div className="stack"><div className="inline">{dayNames.map((label, day) => <label key={label}><input type="checkbox" checked={rule.days.includes(day + 1)} onChange={event => update(index, { days: event.target.checked ? [...rule.days, day + 1].sort() : rule.days.filter(value => value !== day + 1) })} /> {label}</label>)}</div>
-            <div className="field-row"><label>De<input type="time" value={rule.start} onChange={event => update(index, { start: event.target.value })} /></label><label>À<input type="time" value={rule.end} onChange={event => update(index, { end: event.target.value })} /></label><label>Bonus<select value={rule.multiplier} onChange={event => update(index, { multiplier: Number(event.target.value) as 2 | 3 })}><option value={2}>×2</option><option value={3}>×3</option></select></label></div></div>
-            <button type="button" className="btn outline" onClick={() => setHours(list => list.filter((_, position) => position !== index))}>Retirer</button></div>)}
-          {hours.length < 7 && <button type="button" className="btn outline" onClick={() => setHours(list => [...list, { days: [2], start: '14:00', end: '17:00', multiplier: 2 }])}>Ajouter un créneau bonus</button>}</div>
-        <label>Lien de votre fiche d’avis Google<input name="review" type="url" defaultValue={shop.review_url ?? ''} placeholder="https://g.page/r/…" /></label>
-        <small className="muted">Le lien s’affiche sur la carte après un premier passage. Aucune récompense n’est liée au contenu de l’avis, conformément aux règles de Google et de la DGCCRF.</small>
-        <label>Votre offre pour les clients des commerces partenaires<input name="offer" maxLength={120} defaultValue={shop.partner_offer ?? ''} placeholder="-10 % sur présentation de leur carte" /></label>
-        <div className="stack"><strong><MapPin size={15} /> Position du commerce</strong><small className="muted">L’iPhone propose la carte sur l’écran verrouillé à l’approche de votre boutique.</small>
+        <details className="section" open><summary><Sparkles size={16} /> Bonus automatiques</summary><div className="stack">
+          <div className="field-row"><label>Tampons à l’inscription<input name="welcome" type="number" inputMode="numeric" min={0} max={10} defaultValue={shop.welcome_stamps} /></label><label>Tampons au parrain<input name="referral" type="number" inputMode="numeric" min={0} max={10} defaultValue={shop.referral_stamps} /></label></div>
+          <label>Tampons le jour de l’anniversaire<input name="birthday" type="number" inputMode="numeric" min={0} max={10} defaultValue={shop.birthday_stamps} /></label>
+          <small className="muted">Le parrain reçoit ses tampons au premier achat de son filleul. Si cet achat est corrigé, le bonus du parrain est annulé automatiquement.</small>
+        </div></details>
+        <details className="section"><summary><Clock3 size={16} /> Heures bonus {hours.length ? '· ' + hours.length + ' créneau(x)' : ''} <ProBadge dashboard={dashboard} /></summary><div className="stack">
+          <small className="muted">Un passage compte double ou triple sur ces créneaux. Idéal pour remplir le mardi après-midi.</small>
+          {hours.map((rule, index) => <div className="manage-item" key={index}><div className="stack"><div className="chips">{dayNames.map((label, day) => <button type="button" key={label} className={'chip' + (rule.days.includes(day + 1) ? ' active' : '')} aria-pressed={rule.days.includes(day + 1)} onClick={() => update(index, { days: rule.days.includes(day + 1) ? rule.days.filter(value => value !== day + 1) : [...rule.days, day + 1].sort() })}>{label}</button>)}</div>
+            <div className="field-row"><label>De<input type="time" value={rule.start} onChange={event => update(index, { start: event.target.value })} /></label><label>À<input type="time" value={rule.end} onChange={event => update(index, { end: event.target.value })} /></label><label>Bonus<select value={rule.multiplier} onChange={event => update(index, { multiplier: Number(event.target.value) as 2 | 3 })}><option value={2}>×2</option><option value={3}>×3</option></select></label></div>
+            <button type="button" className="text-btn" onClick={() => setHours(list => list.filter((_, position) => position !== index))}>Retirer ce créneau</button></div></div>)}
+          {hours.length < 7 && <button type="button" className="btn outline" onClick={() => setHours(list => [...list, { days: [2], start: '14:00', end: '17:00', multiplier: 2 }])}>Ajouter un créneau bonus</button>}
+        </div></details>
+        <details className="section"><summary><Star size={16} /> Avis Google {shop.review_url ? '· actif' : ''}</summary><div className="stack">
+          <label>Lien de votre fiche d’avis<input name="review" type="url" defaultValue={shop.review_url ?? ''} placeholder="https://g.page/r/…" /></label>
+          <small className="muted">Le lien s’affiche sur la carte après un premier passage. Aucune récompense n’est liée au contenu de l’avis, conformément aux règles de Google et de la DGCCRF.</small>
+        </div></details>
+        <details className="section"><summary><Store size={16} /> Offre aux commerces partenaires</summary><div className="stack">
+          <label>Votre offre pour leurs clients<input name="offer" maxLength={120} defaultValue={shop.partner_offer ?? ''} placeholder="-10 % sur présentation de leur carte" /></label>
+        </div></details>
+        <details className="section"><summary><MapPin size={16} /> Position du commerce {lat ? '· définie' : ''}</summary><div className="stack">
+          <small className="muted">L’iPhone propose la carte sur l’écran verrouillé à l’approche de votre boutique.</small>
+          <button type="button" className="btn outline" onClick={locate}><MapPin size={15} /> Utiliser ma position actuelle</button>
           <div className="field-row"><label>Latitude<input inputMode="decimal" value={lat} onChange={event => setLat(event.target.value)} /></label><label>Longitude<input inputMode="decimal" value={lng} onChange={event => setLng(event.target.value)} /></label></div>
-          <button type="button" className="btn outline" onClick={locate}><MapPin size={15} /> Utiliser ma position actuelle</button></div>
-        <button className="btn primary" disabled={api.busy}>Enregistrer <ArrowRight size={16} /></button>
+        </div></details>
+        <div className="sticky-actions"><button className="btn primary" disabled={api.busy}>Enregistrer <ArrowRight size={16} /></button></div>
       </form>
     </section>
     <section className="panel manage-panel stack"><div className="panel-heading"><div><h2>Caisse connectée</h2><p>SumUp, Zettle, Square ou votre logiciel de caisse ajoutent les tampons sans scan.</p></div><div className="feature-icon"><KeyRound size={19} /></div></div>
@@ -233,7 +243,7 @@ function Campaigns({ dashboard }: { dashboard: Dashboard }) {
     <label>{channel === 'email' ? 'Objet de l’e-mail' : 'Titre interne'}<input name="subject" minLength={2} maxLength={100} required /></label>
     <label>Message<textarea value={text} onChange={event => setText(event.target.value)} rows={4} minLength={3} maxLength={channel === 'wallet' ? 300 : 1600} required /></label>
     <details><summary><Sparkles size={14} /> Rédiger avec l’assistant IA <ProBadge dashboard={dashboard} /></summary><div className="stack detail-form"><label>Objectif du message<input value={goal} onChange={event => setGoal(event.target.value)} maxLength={400} placeholder="Ex. remplir le mardi après-midi, nouveau menu, fêtes de fin d’année" /></label><button type="button" className="btn outline" disabled={api.busy} onClick={draft}><Sparkles size={16} /> Proposer un message</button></div></details>
-    <button className="btn primary" disabled={api.busy}>Calculer et prévisualiser <ArrowRight size={16} /></button></form>
+    <div className="sticky-actions"><button className="btn primary" disabled={api.busy}>Calculer et prévisualiser <ArrowRight size={16} /></button></div></form>
   {quote && <div className="campaign-preview stack"><h3>{quote.count} destinataire{quote.count !== 1 ? 's' : ''} éligible{quote.count !== 1 ? 's' : ''}</h3>{channel === 'wallet' && <small className="muted">Seules les cartes ajoutées à Apple Wallet ou Google Wallet sont comptées.</small>}{channel === 'email' && <small className="muted">Seules les adresses confirmées par le client sont comptées.</small>}<p className="campaign-sample">{quote.sample}</p>{channel === 'sms' && <><strong>Total estimé • {quote.credits} crédits</strong>{Object.entries(quote.zones).map(([prefix, zone]) => <small key={prefix}>{prefix} · {zone.people} destinataires · {zone.segments} segments · {zone.credits} crédits</small>)}{quote.skipped > 0 && <small>{quote.skipped} numéro(s) absents ou hors zones couvertes</small>}</>}<button className="btn primary" onClick={send} disabled={api.busy || !quote.count || !available}>Confirmer l’envoi</button>{!available && <p className="muted">Le prestataire de ce canal doit être configuré.</p>}</div>}
   </section><section className="panel manage-panel"><div className="panel-heading"><h2>Historique des campagnes</h2><button className="text-btn" onClick={() => void api.run(refresh)}>Actualiser</button></div>{overview?.campaigns.length ? overview.campaigns.map(campaign => { const cohort = overview.returns.find(row => row.campaign_id === campaign.id); return <div className="manage-item" key={campaign.id}><div><strong>{campaign.subject}</strong><small>{channels[campaign.channel] ?? campaign.channel} · {campaign.segment.startsWith('auto-') ? 'automatique · ' : ''}{new Date(campaign.created_at).toLocaleDateString('fr-FR')}</small><small>{overview.breakdown.filter(row => row.campaign_id === campaign.id).map(row => row.total + ' ' + statuses[row.state]).join(' · ')}</small>{cohort && <small>Retour à 30 jours · {cohort.returned}/{cohort.eligible}</small>}</div></div> }) : <Empty icon={Mail} title="Aucune campagne envoyée" text="Vous retrouverez ici le suivi de vos envois." />}</section></div>
 }

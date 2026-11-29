@@ -19,7 +19,8 @@ export default async function Enroll({ params, searchParams }: { params: Promise
     {expire && recover && <p className="toast" role="status">Pour protéger votre carte, son accès sur cet appareil a expiré. Recevez un nouveau lien par e-mail.</p>}
     {error && <p className="form-error" role="alert">{error === 'service' ? 'Le service est momentanément indisponible.' : error === 'busy' ? 'Beaucoup d’inscriptions en ce moment. Réessayez dans quelques minutes.' : 'Vérifiez les champs du formulaire. Le téléphone est requis pour accepter les SMS.'}</p>}
     <form className="stack" method="post" action="/api/membre/demande">
-      <input type="hidden" name="slug" value={slug} /><input type="hidden" name="mode" value={recover ? 'recover' : 'enroll'} /><input type="hidden" name="ref" value={ref} />
+      <input type="hidden" name="slug" value={slug} /><input type="hidden" name="mode" value={recover ? 'recover' : 'enroll'} /><input type="hidden" name="ref" value={ref} /><input type="hidden" name="t" value={Date.now()} />
+      <label className="hp" aria-hidden="true">Site web<input name="website" tabIndex={-1} autoComplete="off" /></label>
       {!recover && <label>Prénom<input name="first" autoComplete="given-name" maxLength={70} required /></label>}
       <label>Adresse e-mail<input type="email" name="email" autoComplete="email" maxLength={254} required /></label>
       {!recover && <>

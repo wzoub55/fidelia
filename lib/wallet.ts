@@ -5,6 +5,7 @@ import { importPKCS8, SignJWT } from 'jose'
 import { PKPass } from 'passkit-generator'
 import sharp from 'sharp'
 import { origin, rows, rpc } from './db'
+import { logoBytes } from './storage'
 import { progressText, walletCard, type WalletCard } from './public'
 
 export function walletAvailability() {
@@ -44,8 +45,7 @@ export async function logoArt(name: string, color: string, logo?: string | null,
   const generated = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><rect width="160" height="160" fill="' + xml(color) + '" /><text x="80" y="109" font-size="73" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="white">' + xml(Array.from(name)[0]?.toUpperCase() ?? 'F') + '</text></svg>')
   let source = generated
   if (logo) {
-    const content = Buffer.from(logo.slice(logo.indexOf(',') + 1), 'base64')
-    try { source = await sharp(content, { limitInputPixels: 4_000_000 }).resize(160, 160, { fit: 'cover' }).png().toBuffer() } catch { /* use shop initial */ }
+    try { source = await sharp(await logoBytes(logo), { limitInputPixels: 4_000_000 }).resize(160, 160, { fit: 'cover' }).png().toBuffer() } catch { /* use shop initial */ }
   }
   return sharp(source).resize(size, size).png().toBuffer()
 }
@@ -69,7 +69,8 @@ export async function applePass(card: WalletCard) {
   pass.auxiliaryFields.push({ key: 'reward', label: card.count === card.program.threshold ? 'CADEAU DISPONIBLE' : 'CADEAU', value: card.program.reward })
   // Un changement de valeur du champ « news » déclenche une notification sur l’écran verrouillé (gratuit).
   // Le champ existe dès l’ajout : Apple ne notifie qu’un changement de valeur, pas l’apparition d’un champ.
-  pass.backFields.push({ key: 'news', label: 'Message de ' + card.shop.name, value: card.wallet_message ?? 'Bienvenue ! Les nouvelles de ' + card.shop.name + ' s’afficheront ici.', changeMessage: '%@' })
+  // Sans message, le champ n’a pas de changeMessage : l’expiration d’un message (7 jours) ne notifie pas le client.
+  pass.backFields.push(card.wallet_message ? { key: 'news', label: 'Message de ' + card.shop.name, value: card.wallet_message, changeMessage: '%@' } : { key: 'news', label: 'Message de ' + card.shop.name, value: 'Les nouvelles de ' + card.shop.name + ' s’afficheront ici.' })
   pass.backFields.push({ key: 'progress', label: 'Progression et récompense', value: progressText(card) + ' · ' + card.program.reward }, { key: 'purchase', label: 'Achat éligible', value: card.program.purchase })
   if (card.shop.referral_stamps > 0) pass.backFields.push({ key: 'referral', label: 'Parrainez un proche', value: 'Vous gagnez ' + card.shop.referral_stamps + ' tampon(s) à son premier achat : ' + referralLink(card) })
   if (card.shop.review_url) pass.backFields.push({ key: 'review', label: 'Votre avis compte', value: card.shop.review_url })
@@ -148,7 +149,8 @@ export async function syncGoogle(card: WalletCard, create = false) {
   const brand = createHash('sha256').update(JSON.stringify([card.shop.name, card.shop.color, card.shop.logo])).digest('hex').slice(0, 16)
   const classPath = 'loyaltyClass/' + classId
   const programLogo = googleImage(base + '/logo?brand=' + brand, 'Logo de ' + card.shop.name)
-  const branding = { programLogo, hexBackgroundColor: card.shop.color }
+  // Google appelle callbackOptions.url quand le client enregistre ou retire la carte.
+  const branding = { programLogo, hexBackgroundColor: card.shop.color, callbackOptions: { url: origin() + '/api/wallet/google/callback' } }
   const existing = await googleRequest(classPath, 'GET', token)
   if (existing.status === 404) {
     await googleUpsert('loyaltyClass', token, {
@@ -157,7 +159,7 @@ export async function syncGoogle(card: WalletCard, create = false) {
   } else {
     if (!existing.ok) throw new Error('Google Wallet loyaltyClass HTTP ' + existing.status)
     const current = await existing.json()
-    if (current.hexBackgroundColor !== branding.hexBackgroundColor || current.programLogo?.sourceUri?.uri !== programLogo.sourceUri.uri) {
+    if (current.hexBackgroundColor !== branding.hexBackgroundColor || current.programLogo?.sourceUri?.uri !== programLogo.sourceUri.uri || current.callbackOptions?.url !== branding.callbackOptions.url) {
       const patched = await googleRequest(classPath, 'PATCH', token, { ...branding, reviewStatus: 'UNDER_REVIEW' })
       if (!patched.ok) throw new Error('Google Wallet branding HTTP ' + patched.status)
     }
@@ -182,8 +184,17 @@ export async function syncGoogle(card: WalletCard, create = false) {
   else {
     const response = await googleRequest('loyaltyObject/' + objectId, 'PATCH', token, object)
     if (!response.ok && response.status !== 404) throw new Error('Google Wallet synchronisation HTTP ' + response.status)
+    // hasUsers confirme que la carte est réellement enregistrée dans un Google Wallet.
+    if (response.ok && !card.wallet_added_at && (await response.json().catch(() => ({}))).hasUsers === true) await markWalletAdded(card.id)
   }
   return objectId
+}
+export const markWalletAdded = (card: string) => rows('update fidelia.cards set wallet_added_at=coalesce(wallet_added_at,now()) where id=$1', [card])
+/** Interroge Google : l’objet de fidélité a-t-il au moins un utilisateur ? */
+export async function googleHasUsers(card: string) {
+  const response = await googleRequest('loyaltyObject/' + issuer() + '.card_' + card, 'GET', await googleToken())
+  if (!response.ok) return false
+  return (await response.json()).hasUsers === true
 }
 export async function googlePass(card: WalletCard) {
   const id = await syncGoogle(card, true)

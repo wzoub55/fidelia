@@ -148,6 +148,27 @@ try {
   await rejects('select fidelia.fidelia_operate(p_shop=>$1,p_card=>$2,p_key=>$3,p_version=>0,p_kind=>$4)', [other, first, randomUUID(), 'purchase'], /Accès refusé/)
   ok('Cloisonnement : le vendeur du salon n’a aucun accès au snack partenaire')
 
+  await as(manager)
+  const zoe = await enroll(shop, 'zoe@example.invalid', { first: 'Zoé', email: false, sms: false, month: '', day: '', ref: (await card(second)).referral_code })
+  const sponsorBefore = (await card(second)).count
+  let cz = await card(zoe)
+  await operate(shop, zoe, cz.version, 'purchase')
+  assert.equal((await card(second)).count, Math.min(sponsorBefore + 1, 9))
+  cz = await card(zoe)
+  await operate(shop, zoe, cz.version, 'reversal', { reason: 'Erreur de caisse' })
+  assert.equal((await card(second)).count, sponsorBefore)
+  assert.equal((await card(zoe)).referral_rewarded, false)
+  ok('Achat du filleul corrigé : le bonus du parrain est annulé')
+
+  await q("update fidelia.cards set wallet_message='Ancien message',wallet_message_at=now()-interval '8 days' where id=$1", [second])
+  assert.ok((await one('select fidelia.fidelia_expire_wallet_messages() as n')).n >= 1)
+  assert.equal((await card(second)).wallet_message, null)
+  const ghost = (await one('select fidelia.fidelia_enroll($1,$2,$3) as id', [shop, 'inconnu@example.invalid', JSON.stringify({ first: 'Inconnu', email: false, sms: false })])).id
+  await q("update fidelia.cards set created_at=now()-interval '31 days' where id=$1", [ghost])
+  assert.ok((await one('select fidelia.fidelia_purge_unverified() as n')).n >= 1)
+  assert.notEqual((await card(ghost)).archived_at, null)
+  ok('Message Wallet expiré sans notification, carte jamais confirmée purgée après 30 jours')
+
   const free = await one('select fidelia_private.billing_allows($1,$2) as allowed', [other, 'campaign'])
   assert.equal(free.allowed, false)
   ok('Formule gratuite : campagnes réservées aux abonnés')

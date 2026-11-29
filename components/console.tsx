@@ -1,10 +1,11 @@
 'use client'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Activity, ArrowRight, Check, ChevronDown, Circle, ChevronRight, CircleHelp, CreditCard, Gift, History, LayoutGrid, LogOut, Mail, Map, Menu, Plus, QrCode, Rocket, ScanLine, Search, Shield, Stamp, Store, Ticket, UsersRound, WifiOff, X } from 'lucide-react'
+import { Activity, ArrowRight, Check, ChevronDown, Palette, PartyPopper, UserPlus, ChevronRight, CircleHelp, CreditCard, Gift, History, LayoutGrid, LogOut, Mail, Map, Menu, Plus, QrCode, Rocket, ScanLine, Search, Shield, Stamp, Store, Ticket, UsersRound, WifiOff, X } from 'lucide-react'
 import { Brand, Empty } from './brand'
 import { Scanner } from './scanner'
 import { ApiError, request, message } from './api'
-import { Counter, ActivityRows, Modal, initials, Insights } from './presentation'
+import { ActivityRows, Counter, Modal, initials } from './presentation'
+import { ActivityView } from './activity'
 import { Manage, TemplateSelect } from './manage'
 import { euros, movementLabels, type Card, type Dashboard, type Movement } from '@/lib/model'
 import { happyMultiplier } from '@/lib/card-rules'
@@ -56,7 +57,7 @@ export function Console() {
     if (params.get('paiement') === 'annule') setView('abonnement')
     // Liens des e-mails de notification : /?vue=quartier, /?vue=abonnement…
     const target = params.get('vue')
-    if (target && [...core, ...extra].some(item => item.id === target)) setView(target as View)
+    if (target && (target === 'plus' || [...core, ...extra].some(item => item.id === target))) setView(target as View)
     if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => {})
     const update = () => setOnline(navigator.onLine)
     update()
@@ -176,21 +177,18 @@ export function Console() {
         {notice && <div role="status" className="toast"><Check size={18} />{notice}<button className="icon-btn" aria-label="Fermer la notification" onClick={() => setNotice('')}><X size={16} /></button></div>}
         {!modal && !selected && errorText}
         {view === 'caisse' && bonus > 1 && <div role="status" className="toast"><Rocket size={18} />Heure bonus en cours : chaque passage compte {bonus} tampons.</div>}
-        {view === 'caisse' && isManager && dashboard && <Checklist dashboard={dashboard} go={go} />}
-        {view === 'caisse' && <Counter data={dashboard} scan={scan} find={value => { if (shop) { go('clients'); setQuery(value) } else if (state === 'guest') show('login'); else setError('Connectez votre établissement pour rechercher une carte.') }} clients={() => go('clients')} activity={() => go('activite')} />}
-        {view === 'clients' && <><div className="page-heading"><div><h1>Clients<span>.</span></h1><p>Retrouvez les membres et consultez leurs cartes.</p></div>{shop && <a className="btn primary" href={'/affiche/' + shop.slug}><QrCode size={18} /> QR d’inscription</a>}</div>
-          <section className="panel list-panel"><div className="toolbar"><div className="search-box"><Search size={18} /><input aria-label="Rechercher un client" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nom, e-mail ou code de carte" /></div><select aria-label="Filtrer les clients" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">Tous les clients</option><option value="reward">Cadeau disponible</option><option value="near">À un passage du cadeau</option></select></div>
-          {cards.length ? <div className="clients-table"><div className="clients-head"><span>Client</span><span>Code carte</span><span>Progression</span><span /></div>{cards.map(card => <button className="client-row" key={card.id} onClick={() => void openCard(card.id)}><span className="person"><b className="avatar">{initials(card.first_name, card.last_name)}</b><span><strong>{card.first_name} {card.last_name}</strong><small>{card.email}</small></span></span><span className="code">{card.code}</span><span className={card.count === card.program.threshold ? 'pill available' : 'pill'}>{card.count}/{card.program.threshold}</span><ChevronRight size={17} /></button>)}</div> : <Empty icon={UsersRound} title={query ? 'Aucun résultat' : 'Aucun client à afficher'} text={query ? 'Essayez un autre nom ou le code de la carte.' : 'Les cartes apparaîtront après les inscriptions confirmées.'} />}</section></>}
-        {view === 'activite' && <><div className="page-heading"><div><h1>Activité<span>.</span></h1><p>Suivez les visites et les récompenses de votre établissement.</p></div></div><div className="stats-grid secondary">{[{ title: 'Deuxième visite à 45 jours', value: metrics?.eligible ? Math.round(metrics.returning / metrics.eligible * 100) + ' %' : '—', note: metrics ? metrics.returning + ' retours · ' + metrics.eligible + ' membres éligibles' : 'Cohorte en attente' }, { title: 'Cadeaux disponibles', value: metrics?.available ?? '—', note: 'Sur les cartes actives' }, { title: 'Habitués absents', value: metrics?.absent ?? '—', note: 'Dernière visite il y a 45 jours ou plus' }].map(item => <div className="panel stat" key={item.title}><div className="stat-info"><strong>{item.value}</strong><h3>{item.title}</h3><p>{item.note}</p></div></div>)}</div>
-          <Insights data={dashboard?.insights} busy={busy} onPeriod={days => { if (!shop) return; setBusy(true); void request('insights', { shop: shop.id, days }).then(reply => setDashboard(current => current && { ...current, insights: reply.insights })).catch(cause => setError(message(cause))).finally(() => setBusy(false)) }} />
-          {isManager && managedShops > 1 && <Network current={shop?.id} open={id => { setModal(undefined); go('activite'); void load(id) }} />}
-          {isManager && <section className="panel activity-card stack"><div className="panel-heading"><div><h2>Bilan de l’assistant IA</h2><p>Analyse anonymisée de vos chiffres et trois actions pour la semaine{managedShops > 1 ? ' · ' + managedShops + ' établissements gérés' : ''}.</p></div><button className="btn outline" disabled={busy} onClick={() => void aiReport()}><Rocket size={16} /> {report ? 'Actualiser' : 'Générer le bilan'}</button></div>{report && <p className="campaign-sample">{report}</p>}</section>}
-          <section className="panel activity-card"><div className="panel-heading"><div><h2>Journal des mouvements</h2><p>Passages, cadeaux, reprises et corrections</p></div><select aria-label="Type de mouvement" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">Tous</option>{Object.entries(movementLabels).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></div><ActivityRows rows={movements.filter(row => filter === 'all' || row.kind === filter)} zone={shop?.timezone} /></section></>}
+        {view === 'caisse' && <Counter data={dashboard} scan={scan} start={isManager && dashboard ? <Launchpad dashboard={dashboard} go={go} scan={scan} /> : null} find={value => { if (shop) { go('clients'); setQuery(value) } else if (state === 'guest') show('login'); else setError('Connectez votre établissement pour rechercher une carte.') }} clients={() => go('clients')} activity={() => go('activite')} />}
+        {view === 'clients' && <><div className="screen-head"><h1>Clients</h1>{shop && <a className="btn outline small-btn" href={'/affiche/' + shop.slug}><QrCode size={16} /> QR d’inscription</a>}</div>
+          <section className="panel list-panel"><div className="toolbar"><div className="search-box"><Search size={18} /><input aria-label="Rechercher un client" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nom, e-mail ou code de carte" /></div><div className="chips scroll" role="group" aria-label="Filtrer les clients">{[['all', 'Tous'], ['reward', 'Cadeau disponible'], ['near', 'À un passage']].map(([value, name]) => <button key={value} type="button" className={'chip' + (filter === value ? ' active' : '')} aria-pressed={filter === value} onClick={() => setFilter(value)}>{name}</button>)}</div></div>
+          {cards.length ? <div className="clients-table"><div className="clients-head"><span>Client</span><span>Code carte</span><span>Progression</span><span /></div>{cards.map(card => <button className="client-row" key={card.id} onClick={() => void openCard(card.id)}><span className="person"><b className="avatar">{initials(card.first_name, card.last_name)}</b><span><strong>{card.first_name} {card.last_name}</strong><small>{card.email}</small></span></span><span className="code">{card.code}</span><span className={card.count === card.program.threshold ? 'pill available' : 'pill'}>{card.count}/{card.program.threshold}</span><ChevronRight size={17} /></button>)}</div> : <Empty icon={UsersRound} title={query || filter !== 'all' ? 'Aucun résultat' : 'Aucun client à afficher'} text={query ? 'Essayez un autre nom ou le code de la carte.' : 'Les cartes apparaîtront après les premières inscriptions.'} />}</section></>}
+        {view === 'activite' && <ActivityView dashboard={dashboard} manager={isManager} managedShops={managedShops} onInsights={insights => setDashboard(current => current && { ...current, insights })} onClients={next => { go('clients'); setFilter(next) }} onCampaign={() => go('campagnes')} onOpenShop={id => { go('activite'); void load(id) }} />}
         {view === 'plus' && <><div className="page-heading"><div><h1>Plus<span>.</span></h1><p>Gérez votre espace commerçant.</p></div></div><section className="panel more-list">{nav(settings)}<button onClick={() => show('shop')}><Store size={20} /> Mon établissement <ChevronRight size={18} /></button><button onClick={() => show('help')}><CircleHelp size={20} /> Aide <ChevronRight size={18} /></button></section></>}
         {extra.some(item => item.id === view) && <Manage key={view + (shop?.id ?? '')} view={view} dashboard={dashboard} onRefresh={() => void load(shop?.id)} onLogin={() => show('login')} />}
       </main>
     </div>
-    <nav className="mobile-nav" aria-label="Navigation mobile">{[...core, { id: 'plus', name: 'Plus', icon: Menu } as const].map(({ id, name, icon: Icon }) => <button className={view === id || (id === 'plus' && extra.some(item => item.id === view)) ? 'nav-active' : ''} key={id} onClick={() => go(id)}><Icon size={21} /><span>{name}</span></button>)}</nav>
+    <nav className="mobile-nav" aria-label="Navigation mobile">{[...core.slice(0, 2), { id: 'scan', name: 'Scanner', icon: ScanLine } as const, ...core.slice(2), { id: 'plus', name: 'Plus', icon: Menu } as const].map(({ id, name, icon: Icon }) => id === 'scan'
+      ? <button key={id} className="nav-scan" aria-label="Scanner une carte" onClick={scan}><span><Icon size={24} /></span></button>
+      : <button className={view === id || (id === 'plus' && extra.some(item => item.id === view)) ? 'nav-active' : ''} key={id} aria-current={view === id ? 'page' : undefined} onClick={() => go(id)}><Icon size={21} /><span>{name}</span></button>)}</nav>
     {modal === 'scan' && <Modal title="Scanner une carte" onClose={() => setModal(undefined)}><Scanner key={scanKey} onRead={code => void openCard(code)} /><form className="stack" onSubmit={event => { event.preventDefault(); void openCard(String(new FormData(event.currentTarget).get('code'))) }}><label>Code inscrit sur la carte<input name="code" autoComplete="off" placeholder="Ex. 7H2K9V6M" required /></label>{errorText}{error && <button type="button" className="btn outline" onClick={() => { setScanKey(value => value + 1); setError('') }}>Relancer la caméra</button>}<button className="btn primary" disabled={busy}>Retrouver la carte <ArrowRight size={16} /></button></form></Modal>}
     {modal === 'login' && <Modal title="Ouvrir mon espace" onClose={() => setModal(undefined)}><p className="muted">Recevez un lien de connexion sur votre adresse e-mail professionnelle.</p><form className="stack" onSubmit={event => void submit(event, 'login')}><label>Adresse e-mail<input name="email" type="email" autoComplete="email" required placeholder="bonjour@moncommerce.fr" /></label>{errorText}<button className="btn primary" disabled={busy}>Envoyer le lien <ArrowRight size={17} /></button></form></Modal>}
     {modal === 'create' && <Modal title="Créer un établissement" onClose={() => setModal(undefined)}><form className="stack" onSubmit={event => void submit(event, 'create')}><label>Nom de l’établissement<input name="name" required maxLength={60} /></label><TemplateSelect /><label>Fuseau horaire<input name="timezone" defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone} required /></label>{errorText}<button className="btn primary" disabled={busy}>Créer mon espace <ArrowRight size={17} /></button></form></Modal>}
@@ -202,33 +200,37 @@ export function Console() {
   </div>
 }
 
-/** Premiers pas du gérant : disparaît une fois tout fait ou masqué (préférence locale). */
-function Checklist({ dashboard, go }: { dashboard: Dashboard; go: (view: View) => void }) {
-  const key = 'fidelia-checklist-' + dashboard.shop.id
-  const [hidden, setHidden] = useState(true)
+/** Démarrage du commerce : une étape à la fois, avec progression, explication et action directe. */
+function Launchpad({ dashboard, go, scan }: { dashboard: Dashboard; go: (view: View) => void; scan: () => void }) {
+  const key = 'fidelia-launch-' + dashboard.shop.id
+  const [state, setState] = useState<'open' | 'folded' | 'hidden'>('hidden')
   const [poster, setPoster] = useState(false)
-  useEffect(() => { try { setHidden(localStorage.getItem(key) === 'off'); setPoster(localStorage.getItem(key + '-poster') === 'on') } catch { setHidden(false) } }, [key])
-  const { shop, members, movement, program } = dashboard
-  const steps: { label: string; done: boolean; action: () => void; cta: string }[] = [
-    { label: 'Personnaliser la carte (logo, couleur, récompense)', done: Boolean(shop.logo) && program.reward.length > 0, action: () => go('programme'), cta: 'Programme' },
-    { label: 'Imprimer l’affiche QR pour le comptoir', done: poster, action: () => { try { localStorage.setItem(key + '-poster', 'on') } catch { /* stockage indisponible */ } setPoster(true); window.open('/affiche/' + shop.slug, '_blank') }, cta: 'Affiche' },
-    { label: 'Inscrire votre premier client', done: members.length > 0, action: () => window.open('/inscription/' + shop.slug, '_blank'), cta: 'Inscription' },
-    { label: 'Valider un premier passage en caisse', done: movement.some(item => item.kind === 'purchase'), action: () => go('clients'), cta: 'Clients' },
-    { label: 'Activer un moteur de croissance (avis Google, heures bonus…)', done: Boolean(shop.review_url) || (shop.happy_hours ?? []).length > 0, action: () => go('croissance'), cta: 'Croissance' },
+  const [focus, setFocus] = useState<number>()
+  useEffect(() => { try { setState((localStorage.getItem(key) as 'folded' | 'hidden' | null) ?? 'open'); setPoster(localStorage.getItem('fidelia-checklist-' + dashboard.shop.id + '-poster') === 'on') } catch { setState('open') } }, [key, dashboard.shop.id])
+  const remember = (value: 'open' | 'folded' | 'hidden') => { setState(value); try { localStorage.setItem(key, value) } catch { /* stockage indisponible */ } }
+  const { shop, members, movement } = dashboard
+  const steps = [
+    { icon: Palette, title: 'Personnalisez votre carte', text: 'Ajoutez votre logo et votre couleur : vos clients reconnaissent votre enseigne dans leur Wallet.', done: Boolean(shop.logo), cta: 'Personnaliser', action: () => go('programme') },
+    { icon: QrCode, title: 'Affichez le QR au comptoir', text: 'Imprimez l’affichette A5 et posez-la près de la caisse : c’est elle qui déclenche les inscriptions.', done: poster, cta: 'Imprimer l’affiche', action: () => { try { localStorage.setItem('fidelia-checklist-' + shop.id + '-poster', 'on') } catch { /* stockage indisponible */ } setPoster(true); window.open('/affiche/' + shop.slug, '_blank') } },
+    { icon: UserPlus, title: 'Inscrivez un premier client', text: 'Faites le test vous-même : scannez le QR avec votre téléphone, la carte est prête en 15 secondes.', done: members.length > 0, cta: 'Ouvrir l’inscription', action: () => window.open('/inscription/' + shop.slug, '_blank') },
+    { icon: Stamp, title: 'Validez un premier passage', text: 'Scannez la carte du client puis touchez « Valider le passage » : le tampon s’ajoute instantanément.', done: movement.some(item => item.kind === 'purchase'), cta: 'Scanner une carte', action: scan },
+    { icon: Rocket, title: 'Activez un accélérateur', text: 'Avis Google, heures bonus ou parrainage : choisissez ce qui fera revenir vos clients plus souvent.', done: Boolean(shop.review_url) || (shop.happy_hours ?? []).length > 0, cta: 'Choisir', action: () => go('croissance') },
   ]
-  const remaining = steps.filter(step => !step.done).length
-  if (hidden || remaining === 0) return null
-  return <section className="panel activity-card stack" style={{ marginBottom: 16 }}><div className="panel-heading"><div><h2>Bien démarrer</h2><p>{steps.length - remaining}/{steps.length} étapes terminées</p></div><button className="text-btn" onClick={() => { try { localStorage.setItem(key, 'off') } catch { /* stockage indisponible */ } setHidden(true) }}>Masquer</button></div>
-    <ul className="checklist">{steps.map(step => <li key={step.label} className={step.done ? 'done' : ''}>{step.done ? <Check size={16} /> : <Circle size={16} />}<span>{step.label}</span>{!step.done && <button className="text-btn" onClick={step.action}>{step.cta}</button>}</li>)}</ul></section>
-}
-
-type NetworkRow = { id: string; name: string; metrics: Dashboard['metrics'] | null; insights: Dashboard['insights'] | null }
-/** Vue consolidée des établissements gérés (réseau, franchise, plusieurs boutiques). */
-function Network({ current, open }: { current?: string; open: (id: string) => void }) {
-  const [list, setList] = useState<NetworkRow[]>()
-  useEffect(() => { void request('network').then(reply => setList(reply.shops)).catch(() => setList([])) }, [])
-  if (!list?.length) return null
-  const total = (pick: (row: NetworkRow) => number) => list.reduce((sum, row) => sum + pick(row), 0)
-  return <section className="panel activity-card"><div className="panel-heading"><div><h2>Vos établissements</h2><p>{list.length} commerces · {total(row => row.insights?.members ?? 0)} membres · {euros(total(row => row.insights?.revenue ?? 0))} sur 30 jours</p></div></div>
-    <div className="activity-rows">{list.map(row => <button type="button" className="activity-row" style={{ width: '100%', textAlign: 'left', background: 'none', border: 0, cursor: 'pointer' }} key={row.id} onClick={() => open(row.id)}><span className="avatar"><Store size={16} /></span><span><strong>{row.name}{row.id === current ? ' · ouvert' : ''}</strong><small>{row.metrics?.purchases ?? 0} passage(s) aujourd’hui · {row.insights?.newMembers ?? 0} nouveau(x) membre(s) sur 30 j · 2e visite {row.metrics?.eligible ? Math.round(row.metrics.returning / row.metrics.eligible * 100) + ' %' : '—'}</small></span><span className="pill">{euros(row.insights?.revenue ?? 0)}</span></button>)}</div></section>
+  const done = steps.filter(step => step.done).length
+  const current = focus ?? Math.max(0, steps.findIndex(step => !step.done))
+  const step = steps[current]
+  if (state === 'hidden') return null
+  if (done === steps.length) return <section className="panel launch done-all"><PartyPopper size={22} /><div><strong>Votre programme est prêt !</strong><small>Les cinq étapes sont terminées. Bonne fidélisation.</small></div><button type="button" className="text-btn" onClick={() => remember('hidden')}>Fermer</button></section>
+  const Icon = step.icon
+  return <section className="panel launch">
+    <button type="button" className="launch-head" onClick={() => remember(state === 'open' ? 'folded' : 'open')} aria-expanded={state === 'open'}>
+      <span><strong>Lancez votre fidélité</strong><small>{done} sur {steps.length} étapes · {state === 'open' ? 'Réduire' : 'Continuer'}</small></span>
+      <span className="launch-bar" aria-hidden="true"><i style={{ width: done / steps.length * 100 + '%' }} /></span>
+    </button>
+    {state === 'open' && <>
+      <div className="launch-step"><span className="launch-icon"><Icon size={22} /></span><div><small>Étape {current + 1}{step.done ? ' · terminée' : ''}</small><strong>{step.title}</strong><p>{step.text}</p></div></div>
+      {!step.done && <button type="button" className="btn primary" onClick={step.action}>{step.cta} <ArrowRight size={16} /></button>}
+      <div className="launch-dots" role="tablist" aria-label="Étapes">{steps.map((item, index) => <button key={item.title} type="button" role="tab" aria-selected={index === current} aria-label={item.title} className={(item.done ? 'done ' : '') + (index === current ? 'current' : '')} onClick={() => setFocus(index)}>{item.done ? <Check size={13} /> : index + 1}</button>)}<button type="button" className="text-btn" onClick={() => remember('hidden')}>Masquer</button></div>
+    </>}
+  </section>
 }

@@ -7,6 +7,15 @@ import { sendEmail } from '@/lib/mailer'
 import { emails } from '@/lib/emails'
 
 const optional = (value: FormDataEntryValue | null) => typeof value === 'string' ? value.trim() : ''
+// Plafond en mémoire : 10 demandes par adresse IP et par quart d’heure (par instance du serveur).
+const recent = new Map<string, number[]>()
+function limited(ip: string) {
+  const now = Date.now()
+  const list = (recent.get(ip) ?? []).filter(at => now - at < 900000)
+  list.push(now); recent.set(ip, list)
+  if (recent.size > 5000) recent.clear()
+  return list.length > 10
+}
 /** Lien e-mail à usage unique (20 min) : il vérifie l’adresse et ouvre la carte sur n’importe quel appareil. */
 async function memberLink(shop: string, email: string) {
   const token = randomBytes(32).toString('base64url')
@@ -32,6 +41,10 @@ export async function POST(request: NextRequest) {
   }).refine(value => !value.sms || value.phone !== '').refine(value => (value.month === '') === (value.day === ''))
     .safeParse({ first: optional(form.get('first')), last: optional(form.get('last')), phone: optional(form.get('phone')), email: form.has('offersEmail'), sms: form.has('offersSms'), month: optional(form.get('month')), day: optional(form.get('day')), ref })
   if (!address.success || enrollment?.success === false) return redirect(back + 'error=fields')
+  // Anti-robots : champ piège invisible, délai minimal de saisie et plafond par adresse IP.
+  const elapsed = Date.now() - Number(form.get('t'))
+  const ip = (request.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'local'
+  if (optional(form.get('website')) || !(elapsed > 1500) || limited(ip)) return redirect('/carte/e-mail')
   try {
     const shop = await publicShop(slug.data)
     if (!shop) return new NextResponse('Établissement introuvable', { status: 404 })

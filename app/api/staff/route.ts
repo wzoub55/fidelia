@@ -6,6 +6,7 @@ import { currentUser, requestLogin, sessionCookie } from '@/lib/auth'
 import { mailEnabled, sendEmail } from '@/lib/mailer'
 import { emails, type Brand } from '@/lib/emails'
 import { notifyManagers } from '@/lib/notify'
+import { storageEnabled, storeLogo } from '@/lib/storage'
 import { billingAction, requirePro, shopPlan } from '@/lib/billing'
 import { campaignAction } from '@/lib/campaigns'
 import { assistantEnabled, draftCampaign, monthlyReport, type ShopContext } from '@/lib/assistant'
@@ -20,7 +21,7 @@ const zone = z.string().min(1).max(80)
 const template = z.enum(templateIds)
 const bool = z.union([z.literal('on'), z.boolean()]).optional().transform(value => value === true || value === 'on')
 const stamps = z.coerce.number().int().min(0).max(10)
-const allowedMessages = ['Carte actualisée', 'Accès refusé', 'Carte introuvable', 'Fuseau horaire invalide', 'Un cadeau est déjà disponible', 'Aucun cadeau disponible', 'La reprise papier', 'Saisissez un motif', 'Aucun mouvement à corriger', 'Cette confirmation', 'Messagerie non configurée', 'Abonnement requis', 'Vérifiez', 'Campagne', 'Quota', 'Crédits', 'SMS', 'Paiement', 'Action inconnue', 'Connexion', 'Assistant IA', 'Partenariat']
+const allowedMessages = ['Carte actualisée', 'Accès refusé', 'Carte introuvable', 'Fuseau horaire invalide', 'Un cadeau est déjà disponible', 'Aucun cadeau disponible', 'La reprise papier', 'Saisissez un motif', 'Aucun mouvement à corriger', 'Cette confirmation', 'Messagerie non configurée', 'Abonnement requis', 'Vérifiez', 'Campagne', 'Quota', 'Crédits', 'SMS', 'Paiement', 'Action inconnue', 'Connexion', 'Assistant IA', 'Partenariat', 'Stockage']
 const ok = (data: object) => NextResponse.json(data, { headers: { 'Cache-Control': 'no-store' } })
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } })
 const shopSelect = 'select ' + shopColumns + ',s.current_program from fidelia.shops s'
@@ -103,7 +104,25 @@ export async function POST(request: NextRequest) {
         rows("select s.id,s.name,s.slug,s.suspended,s.is_demo,s.created_at,(select jsonb_build_object('status',b.status,'paid_until',b.paid_until,'plan',b.plan) from fidelia.billing b where b.shop_id=s.id) as billing from fidelia.shops s order by s.created_at desc limit 200"),
         rpcValue('fidelia_health'),
       ])
-      return ok({ shops, health, integrations: { apple: Boolean(process.env.APPLE_PASS_TYPE_ID && process.env.APPLE_TEAM_ID && process.env.APPLE_SIGNER_CERT && process.env.APPLE_SIGNER_KEY && process.env.APPLE_WWDR), google: Boolean(process.env.GOOGLE_WALLET_ISSUER_ID && process.env.GOOGLE_SERVICE_ACCOUNT_JSON), email: Boolean(process.env.RESEND_API_KEY && process.env.MAIL_FROM), stripe: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET), ia: assistantEnabled() } })
+      return ok({ shops, health, integrations: { apple: Boolean(process.env.APPLE_PASS_TYPE_ID && process.env.APPLE_TEAM_ID && process.env.APPLE_SIGNER_CERT && process.env.APPLE_SIGNER_KEY && process.env.APPLE_WWDR), google: Boolean(process.env.GOOGLE_WALLET_ISSUER_ID && process.env.GOOGLE_SERVICE_ACCOUNT_JSON), email: mailEnabled(), stockage: storageEnabled(), stripe: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET), ia: assistantEnabled() } })
+    }
+    if (body.action === 'admin-email-test') {
+      // Envoie un exemplaire de chaque modèle d’e-mail pour vérifier le rendu dans une vraie messagerie.
+      if (!isAdmin) return fail('Accès refusé', 403)
+      const to = email.parse(body.to)
+      const brand = await row<Brand & { slug: string; threshold: number; reward: string }>('select s.id,s.name,s.color,s.slug,p.threshold,p.reward from fidelia.shops s join fidelia.programs p on p.id=s.current_program where s.id=$1', [uuid.parse(body.shop)])
+      if (!brand) return fail('Accès refusé', 403)
+      const sample = origin() + '/inscription/' + brand.slug
+      const mails = [
+        emails.staffLogin(origin() + '/auth/ouvrir?token=exemple'),
+        emails.invite(brand, 'seller'),
+        emails.welcome(brand, 'Lina', 'Après ' + brand.threshold + ' achats payés, ' + brand.reward.toLowerCase() + '.', sample, 1),
+        emails.recovery(brand, sample),
+        emails.campaign(brand, 'Votre cadeau vous attend', 'Bonjour ! Il ne vous manque plus qu’un passage pour obtenir votre récompense. À très vite chez ' + brand.name + '.', origin() + '/retrait/exemple'),
+        emails.manager(brand, 'Votre semaine avec Fidélia', 'Le résumé de votre semaine', ['12 passage(s) payés, 4 nouveau(x) membre(s), 186,50 € de chiffre d’affaires déclaré.', '9 carte(s) sur 23 sont dans un Wallet.', 'Idée de la semaine : activez une heure bonus pour remplir vos créneaux calmes.']),
+      ]
+      for (const [index, mail] of mails.entries()) await sendEmail(to, { ...mail, subject: '[Test ' + (index + 1) + '/' + mails.length + '] ' + mail.subject }, 'test-' + Date.now() + '-' + index)
+      return ok({ sent: mails.length })
     }
     if (body.action === 'network') {
       // Vue consolidée de tous les établissements que l’utilisateur gère.
@@ -166,7 +185,8 @@ export async function POST(request: NextRequest) {
     if (body.action === 'program') {
       const params = z.object({ purchase: z.string().trim().min(2).max(100), reward: z.string().trim().min(2).max(100), threshold: z.coerce.number().int().min(1).max(30), color: z.string().regex(/^#[0-9a-f]{6}$/i), logo: z.union([z.literal(''), z.string().max(100000).regex(/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i), z.string().regex(/^\/api\/wallet\/image\/[0-9a-f-]{36}\/logo\?v=[0-9a-f]{10}$/)]), booking: z.union([z.literal(''), z.url({ protocol: /^https$/ })]), timezone: zone }).parse(body)
       // L’adresse du logo actuel signifie « inchangé » : on conserve l’image enregistrée.
-      const logo = params.logo.startsWith('/api/') ? (await row<{ logo: string | null }>('select logo from fidelia.shops where id=$1', [shopId]))?.logo ?? null : params.logo || null
+      // Un nouveau logo part sur Cloudflare R2 quand le stockage est configuré.
+      const logo = params.logo.startsWith('/api/') ? (await row<{ logo: string | null }>('select logo from fidelia.shops where id=$1', [shopId]))?.logo ?? null : params.logo ? await storeLogo(shopId, params.logo) : null
       await rpc('update_fidelia_program', { p_actor: actor, p_shop: shopId, p_purchase: params.purchase, p_reward: params.reward, p_threshold: params.threshold, p_color: params.color, p_logo: logo, p_booking: params.booking || null, p_zone: params.timezone })
       return ok({ done: true })
     }
