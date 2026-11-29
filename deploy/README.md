@@ -18,9 +18,13 @@ Configurez la supervision de `GET /api/health` sur HTTPS. La route devient indis
 
 ## Déploiement sur Coolify
 
-- Sélectionnez le build pack Docker Compose et le fichier `/compose.coolify.yaml` à la racine du dépôt. Associez le domaine `https://rudia.yuky.fr:3000` au service `app` dans Coolify. Le port 3000 désigne le port interne du service. L’adresse publique reste `https://rudia.yuky.fr`.
-- Renseignez les variables serveur dans les paramètres de la ressource Coolify. La connexion `DATABASE_URL` doit pointer vers le PostgreSQL de production configuré pour Rudia et être joignable depuis l’hôte Coolify. Le conteneur vérifie l’état des migrations au démarrage. Configurez `SUPPORT_EMAIL` pour la page `/aide` et utilisez les valeurs Wallet correspondant au type de passe Apple et à l’émetteur Google de Rudia.
-- Le service `jobs` exécute le planificateur par le réseau interne. Le suivi passe par `GET /api/health` et la vérification publique du certificat HTTPS sur `https://rudia.yuky.fr`.
+Pour déployer le site et son planificateur ensemble, sélectionnez **Docker Compose** avec le fichier `/compose.coolify.yaml`. Associez `https://rudia.yuky.fr:3000` au service `app`. Coolify route `https://rudia.yuky.fr` vers le port interne 3000. Le service `jobs` appelle l’application par le réseau interne.
+
+Pour déployer le site seul, sélectionnez **Dockerfile**, répertoire de base `/`, fichier `/Dockerfile`, port exposé `3000` et domaine `https://rudia.yuky.fr`. Avec ce mode, les campagnes et tâches planifiées ont besoin d’un planificateur séparé. Une tâche Coolify `* * * * *` exécutant `JOBS_ORIGIN=http://127.0.0.1:3000 node /app/scripts/jobs.mjs` dans le conteneur convient. Configurez `JOBS_EXPECTED=true` une fois la tâche active.
+
+Renseignez les variables d’exécution dans Coolify à partir de `.env.example`. `APP_ORIGIN` vaut `https://rudia.yuky.fr`. `DATABASE_URL` doit utiliser le PostgreSQL de production et être joignable depuis Coolify. `DATABASE_SSL=verify` active la vérification TLS pour un serveur PostgreSQL configuré avec un certificat valide. Le conteneur vérifie les migrations au démarrage. `SUPPORT_EMAIL` alimente la page `/aide`. Les clés Wallet se renseignent dans les variables d’exécution de Coolify.
+
+Après le lancement, vérifiez `https://rudia.yuky.fr/api/health` et `https://rudia.yuky.fr/aide`.
 
 ## Sauvegardes
 
