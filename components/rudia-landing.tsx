@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { ArrowDown, ArrowRight, Check, Gift, QrCode, ScanLine, Smartphone, Sparkles, Store } from 'lucide-react'
+import { ArrowDown, ArrowRight, Check, Gift, QrCode, ScanLine, Sparkles, Store } from 'lucide-react'
 import { Modal } from './presentation'
 import styles from './rudia-landing.module.css'
 
@@ -22,7 +22,9 @@ function PlatformLogo({ platform }: { platform: 'android' | 'apple' }) {
   return <Image src={`/${platform}-platform.svg`} alt="" width={18} height={18} />
 }
 
-export function RudiaLanding({ available, onStart }: { available: boolean; onStart: () => void }) {
+export function RudiaLanding({ available, appleWallet, googleWallet, onStart }: {
+  available: boolean; appleWallet: boolean; googleWallet: boolean; onStart: () => void
+}) {
   const [installPrompt, setInstallPrompt] = useState<InstallEvent | null>(null)
   const [installHelp, setInstallHelp] = useState(false)
   const [installed, setInstalled] = useState(false)
@@ -90,7 +92,10 @@ export function RudiaLanding({ available, onStart }: { available: boolean; onSta
             </button>
           </div>
           {!available && <p role="status" className={styles.feedback}>La connexion par e-mail est temporairement indisponible.</p>}
-          <p className={styles.compatibility}><Smartphone size={17} /> Cartes compatibles avec Apple Wallet et Google Wallet</p>
+          <div className={styles.compatibility} aria-label="Disponibilité des cartes Wallet">
+            <span><PlatformLogo platform="apple" /> Apple Wallet{!appleWallet && <small>Bientôt</small>}</span>
+            <span><PlatformLogo platform="android" /> Google Wallet{!googleWallet && <small>Bientôt</small>}</span>
+          </div>
         </div>
 
         <div className={styles.heroVisual}>

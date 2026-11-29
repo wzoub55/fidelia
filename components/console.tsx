@@ -212,7 +212,7 @@ export function Console({ hasSession }: { hasSession: boolean }) {
   const errorText = error && <div role="alert" className="form-error">{error}</div>
   const nav = (items: readonly (typeof core | typeof extra)[number][]) => items.map(({ id, name, icon: Icon }) => <button key={id} aria-current={view === id ? 'page' : undefined} onClick={() => go(id)} className={view === id ? 'nav-active' : ''}><Icon size={18} />{name}{view === id && <i />}</button>)
   return <div className={state === 'guest' ? undefined : standalone ? 'staff-entry' : 'app'}>
-    {state === 'guest' ? <RudiaLanding available={flags?.email !== false} onStart={() => show('login')} /> : standalone ? <StaffWelcome onStart={() => show('create')} onHelp={() => show('help')} /> : <>
+    {state === 'guest' ? <RudiaLanding available={flags?.email !== false} appleWallet={Boolean(flags?.apple)} googleWallet={Boolean(flags?.googleWalletPublic)} onStart={() => show('login')} /> : standalone ? <StaffWelcome onStart={() => show('create')} onHelp={() => show('help')} /> : <>
     <aside className="sidebar">
       <Brand />
       <button className="workspace-select" onClick={() => show('shop')}><span className="workspace-icon"><Store size={17} /></span><span><strong>{shop?.name ?? 'Mon établissement'}</strong><small>{role?.role === 'seller' ? 'Vendeur' : shop ? 'Gérant' : 'Espace fidélité'}</small></span><ChevronDown size={15} /></button>

@@ -55,8 +55,10 @@
 .lead { max-width: 32ch; color: var(--quiet); font-weight: 550; font-size: clamp(1.05rem, 1.5vw, 1.32rem); line-height: 1.52 }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 27px }
 .feedback { margin-top: 9px; color: var(--quiet) }
-.compatibility { display: flex; align-items: center; gap: 8px; margin-top: 21px; color: var(--quiet); font-weight: 650; font-size: .82rem }
-.compatibility svg { color: var(--accent) }
+.compatibility { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 15px; margin-top: 21px; color: var(--quiet); font-weight: 650; font-size: .82rem }
+.compatibility > span { display: inline-flex; align-items: center; gap: 5px }
+.compatibility img { width: 15px; height: 15px }
+.compatibility small { padding: 2px 6px; border-radius: 5px; background: var(--lilac); color: var(--accent-deep); font-size: .72em; font-weight: 800 }
 
 .heroVisual { position: relative; min-width: 0; padding: 0 0 28px 24px; animation: enter 760ms 80ms ease-out both }
 .photoFrame { position: relative; overflow: hidden; height: clamp(335px, 38vw, 525px); isolation: isolate; background: #d8c5e9; border-radius: 26px 26px 68px 26px }

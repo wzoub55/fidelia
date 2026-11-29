@@ -13,6 +13,7 @@ export async function features() {
   const wallet = walletAvailability()
   return {
     email: mailEnabled(), sms: smsEnabled() && !launch?.value, ai: assistantEnabled(), apple: wallet.apple, google: wallet.google,
+    googleWalletPublic: wallet.google && process.env.GOOGLE_WALLET_PUBLISHED === 'true',
     stripe: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID), storage: storageEnabled(),
     launchFree: launch?.value ?? false, support: supportEmail(),
   }

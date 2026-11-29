@@ -20,7 +20,7 @@ export type Insights = {
   referred: number; referralsConverted: number; birthdaysMonth: number; top: { first: string; last: string; visits: number; spend: number }[]
 }
 export type Dashboard = { access: Access[]; shop: Shop; program: Program; members: Card[]; movement: Movement[]; metrics: Metrics; insights: Insights; email: string; isAdmin: boolean; plan: Plan; membersTotal: number; features: Features; unread: number }
-export type Features = { email: boolean; sms: boolean; ai: boolean; apple: boolean; google: boolean; stripe: boolean; storage: boolean; launchFree: boolean; support: string }
+export type Features = { email: boolean; sms: boolean; ai: boolean; apple: boolean; google: boolean; googleWalletPublic: boolean; stripe: boolean; storage: boolean; launchFree: boolean; support: string }
 export type Plan = { name: 'gratuit' | 'essentiel' | 'pro'; pro: boolean; freeMembers: number }
 export const movementLabels: Record<Kind, string> = { purchase: 'Passage validé', reward: 'Cadeau remis', paper: 'Reprise papier', reversal: 'Correction', bonus: 'Bonus offert', expiry: 'Expiration' }
 export const euros = (cents: number | null | undefined) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format((cents ?? 0) / 100)
