@@ -35,6 +35,8 @@ workflows:
       - release/*
   rudia-ios-store:
     name: Rudia iOS · distribution signée
+    integrations:
+      app_store_connect: HTI APP
     instance_type: mac_mini_m2
     max_build_duration: 40
     working_directory: mobile
@@ -55,3 +57,6 @@ workflows:
     artifacts:
       - build/ios/ipa/*.ipa
       - build/ios/xcarchive/*.xcarchive
+    publishing:
+      app_store_connect:
+        auth: integration
