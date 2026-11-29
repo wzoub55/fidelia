@@ -12,8 +12,8 @@ export async function features() {
   const launch = await row<{ value: boolean }>("select value='true'::jsonb as value from fidelia.settings where key='launch_free'")
   const wallet = walletAvailability()
   return {
-    email: mailEnabled(), sms: smsEnabled() && !launch?.value, ai: assistantEnabled(), apple: wallet.apple, google: wallet.google,
-    googleWalletPublic: wallet.google && process.env.GOOGLE_WALLET_PUBLISHED === 'true',
+    email: mailEnabled(), sms: smsEnabled() && !launch?.value, ai: assistantEnabled(), apple: wallet.apple, google: wallet.googlePublic,
+    googleWalletPublic: wallet.googlePublic,
     stripe: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID), storage: storageEnabled(),
     launchFree: launch?.value ?? false, support: supportEmail(),
   }

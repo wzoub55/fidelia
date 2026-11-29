@@ -25,6 +25,7 @@ Pour déployer le site seul, sélectionnez **Dockerfile**, répertoire de base `
 Renseignez les variables d’exécution dans Coolify à partir de `.env.example`. `APP_ORIGIN` vaut `https://rudia.yuky.fr`. `DATABASE_URL` doit utiliser le PostgreSQL de production et être joignable depuis Coolify. `DATABASE_SSL=verify` active la vérification TLS pour un serveur PostgreSQL configuré avec un certificat valide. Le conteneur vérifie les migrations au démarrage. `SUPPORT_EMAIL` alimente la page `/aide`. Les clés Wallet se renseignent dans les variables d’exécution de Coolify.
 
 Après le lancement, vérifiez `https://rudia.yuky.fr/api/health` et `https://rudia.yuky.fr/aide`.
+Le contrôle de démarrage Docker utilise `/api/health?probe=readiness`. La route `/api/health` signale aussi les retards des tâches et de la file Wallet. Passez `GOOGLE_WALLET_PUBLISHED` à `true` après l’accord de publication de Google.
 
 ## Sauvegardes
 

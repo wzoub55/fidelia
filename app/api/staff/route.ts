@@ -259,7 +259,7 @@ export async function POST(request: NextRequest) {
         const input = z.object({ kind: z.enum(['birthday', 'winback', 'near']), enabled: z.boolean(), channel: z.enum(['wallet', 'email']), days: z.coerce.number().int().min(7).max(365), message: z.string().trim().min(3).max(300) }).parse(body)
         if (input.enabled) await requirePro(shopId)
         const wallet = walletAvailability()
-        if (input.enabled && input.channel === 'wallet' && !wallet.apple && !wallet.google) throw new Error('Campagne indisponible : aucun Wallet configuré.')
+        if (input.enabled && input.channel === 'wallet' && !wallet.apple && !wallet.googlePublic) throw new Error('Campagne indisponible : aucun Wallet configuré.')
         if (input.enabled && input.channel === 'email' && !mailEnabled()) throw new Error('Messagerie non configurée : choisissez la notification Wallet ou configurez Resend.')
         await rows(`insert into fidelia.automations(shop_id,kind,enabled,channel,days,message) values($1,$2,$3,$4,$5,$6)
           on conflict(shop_id,kind) do update set enabled=excluded.enabled,channel=excluded.channel,days=excluded.days,message=excluded.message,updated_at=now()`, [shopId, input.kind, input.enabled, input.channel, input.days, input.message])

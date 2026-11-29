@@ -3,7 +3,7 @@ import { cardAuth, walletCard } from '@/lib/public'
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   if (!(await cardAuth(id))) return new Response(null, { status: 401 })
-  if (!walletAvailability().google) return new Response('Google Wallet indisponible', { status: 503 })
+  if (!walletAvailability().googlePublic) return new Response('Google Wallet bientôt disponible', { status: 503 })
   const card = await walletCard(id)
   if (!card || card.shop.suspended || card.archived_at) return new Response(null, { status: 404 })
   try {

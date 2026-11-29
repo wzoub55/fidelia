@@ -17,8 +17,8 @@ export function smsEnabled() {
   return Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_MESSAGING_SERVICE_SID && parseSmsRates(process.env.SMS_RATES ?? '').length)
 }
 const walletEnabled = () => {
-  const { apple, google } = walletAvailability()
-  return apple || google
+  const { apple, googlePublic } = walletAvailability()
+  return apple || googlePublic
 }
 const campaignChannels = async () => ({
   wallet: walletEnabled(),

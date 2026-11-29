@@ -4,7 +4,7 @@ import { googleHasUsers, markWalletAdded, walletAvailability } from '@/lib/walle
 // Rappel Google Wallet (enregistrement ou suppression d’une carte).
 // Le contenu n’est pas considéré comme fiable : l’état réel est relu auprès de l’API Google (hasUsers).
 export async function POST(request: Request) {
-  if (!configured() || !walletAvailability().google) return new Response(null, { status: 503 })
+  if (!configured() || !walletAvailability().googlePublic) return new Response(null, { status: 503 })
   const body = await request.json().catch(() => null) as { signedMessage?: string } | null
   let objectId = ''
   try { objectId = JSON.parse(body?.signedMessage ?? '{}').objectId ?? '' } catch { /* corps illisible */ }

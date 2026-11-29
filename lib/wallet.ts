@@ -9,7 +9,11 @@ import { logoBytes } from './storage'
 import { progressText, walletCard, type WalletCard } from './public'
 
 export function walletAvailability() {
-  return { apple: Boolean(process.env.APPLE_PASS_TYPE_ID && process.env.APPLE_TEAM_ID && process.env.APPLE_WWDR && process.env.APPLE_SIGNER_CERT && process.env.APPLE_SIGNER_KEY), google: Boolean(process.env.GOOGLE_WALLET_ISSUER_ID && process.env.GOOGLE_SERVICE_ACCOUNT_JSON) }
+  const google = Boolean(process.env.GOOGLE_WALLET_ISSUER_ID && process.env.GOOGLE_SERVICE_ACCOUNT_JSON)
+  return {
+    apple: Boolean(process.env.APPLE_PASS_TYPE_ID && process.env.APPLE_TEAM_ID && process.env.APPLE_WWDR && process.env.APPLE_SIGNER_CERT && process.env.APPLE_SIGNER_KEY),
+    googlePublic: google && process.env.GOOGLE_WALLET_PUBLISHED === 'true',
+  }
 }
 const pem = (value: string) => value.includes('-----BEGIN') ? value.replaceAll('\\n', '\n') : Buffer.from(value, 'base64').toString()
 function appleCertificates() {
@@ -223,10 +227,10 @@ export async function runWalletJobs() {
   return Promise.all(jobs.map(async job => {
     let error: string | null = null
     try {
-      if (!active.apple && !active.google) throw new Error('Wallet à configurer')
+      if (!active.apple && !active.googlePublic) throw new Error('Wallet à configurer')
       const card = await walletCard(job.card_id)
       if (card) {
-        if (active.google) await syncGoogle(card)
+        if (active.googlePublic) await syncGoogle(card)
         if (active.apple) await notifyApple(card)
       }
     } catch (cause) { error = cause instanceof Error ? cause.message.slice(0, 140) : 'Échec Wallet' }
