@@ -62,18 +62,17 @@ export function StaffLogin({ onClose, onSignedIn }: { onClose: () => void; onSig
   </Modal>
 }
 
-export function StaffWelcome({ onboard, available, onStart, onHelp }: { onboard: boolean; available: boolean; onStart: () => void; onHelp: () => void }) {
+export function StaffWelcome({ onStart, onHelp }: { onStart: () => void; onHelp: () => void }) {
   return <section className="staff-welcome panel stack">
     <Brand />
-    <h1>{onboard ? 'Créez votre programme de fidélité' : 'Une carte de fidélité pour votre commerce'}</h1>
+    <h1>Créez votre programme de fidélité</h1>
     <p className="muted">Choisissez une récompense, partagez l’affiche d’inscription et validez les achats depuis votre caisse.</p>
     <ul className="staff-welcome-steps">
       <li><Ticket size={20} /> Configurez votre carte et la récompense.</li>
       <li><Store size={20} /> Affichez le QR d’inscription dans votre commerce.</li>
       <li><ScanLine size={20} /> Scannez les cartes au comptoir.</li>
     </ul>
-    <button className="btn primary" disabled={!available} onClick={onStart}>{onboard ? 'Créer mon établissement' : 'Commencer ou me connecter'} <ArrowRight size={17} /></button>
-    {!available && <p className="muted">La connexion par e-mail est temporairement indisponible.</p>}
+    <button className="btn primary" onClick={onStart}>Créer mon établissement <ArrowRight size={17} /></button>
     <button className="text-btn" onClick={onHelp}><CircleHelp size={17} /> Aide</button>
   </section>
 }

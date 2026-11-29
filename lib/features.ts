@@ -5,6 +5,7 @@ import { smsEnabled } from './campaigns'
 import { assistantEnabled } from './assistant'
 import { walletAvailability } from './wallet'
 import { storageEnabled } from './storage'
+import { supportEmail } from './support'
 
 /** Fonctions réellement disponibles : l’interface masque tout ce qui n’est pas configuré. */
 export async function features() {
@@ -13,7 +14,7 @@ export async function features() {
   return {
     email: mailEnabled(), sms: smsEnabled() && !launch?.value, ai: assistantEnabled(), apple: wallet.apple, google: wallet.google,
     stripe: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID), storage: storageEnabled(),
-    launchFree: launch?.value ?? false, support: process.env.SUPPORT_EMAIL ?? process.env.EMAIL_FROM?.replace(/^.*<|>.*$/g, '').replace(/^["']|["']$/g, '') ?? '',
+    launchFree: launch?.value ?? false, support: supportEmail(),
   }
 }
 export type Features = Awaited<ReturnType<typeof features>>

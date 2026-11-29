@@ -9,6 +9,7 @@ import { ActivityView } from './activity'
 import { Manage, TemplateSelect } from './manage'
 import { euros, movementLabels, type Card, type Dashboard, type Movement } from '@/lib/model'
 import { StaffHelp, StaffLogin, StaffWelcome, TimezoneSelect } from './staff-access'
+import { RudiaLanding } from './rudia-landing'
 import { MemberForm, hasEmail, memberPageSize } from './staff-members'
 import { happyMultiplier } from '@/lib/card-rules'
 
@@ -18,11 +19,11 @@ type View = (typeof core | typeof extra)[number]['id'] | 'plus'
 type Dialog = 'scan' | 'login' | 'create' | 'shop' | 'help' | 'member' | 'notices'
 type ShopNotice = { id: number; title: string; body: string; link: string | null; created_at: string }
 
-export function Console() {
+export function Console({ hasSession }: { hasSession: boolean }) {
   const [view, setView] = useState<View>('caisse')
   const [dashboard, setDashboard] = useState<Dashboard>()
   const [access, setAccess] = useState<Dashboard['access']>([])
-  const [state, setState] = useState('loading')
+  const [state, setState] = useState(hasSession ? 'loading' : 'guest')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [modal, setModal] = useState<Dialog>()
@@ -198,7 +199,7 @@ export function Console() {
   const metrics = dashboard?.metrics
   const movements = dashboard?.movement ?? []
   const cards = results?.cards ?? []
-  const standalone = state === 'guest' || state === 'onboarding'
+  const standalone = state === 'onboarding'
   const isManager = role?.role === 'manager'
   const bonus = shop ? happyMultiplier(shop.happy_hours ?? [], new Date(), shop.timezone) : 1
   const managedShops = access.filter(item => item.role === 'manager').length
@@ -210,8 +211,8 @@ export function Console() {
   }
   const errorText = error && <div role="alert" className="form-error">{error}</div>
   const nav = (items: readonly (typeof core | typeof extra)[number][]) => items.map(({ id, name, icon: Icon }) => <button key={id} aria-current={view === id ? 'page' : undefined} onClick={() => go(id)} className={view === id ? 'nav-active' : ''}><Icon size={18} />{name}{view === id && <i />}</button>)
-  return <div className={standalone ? 'staff-entry' : 'app'}>
-    {standalone ? <StaffWelcome onboard={state === 'onboarding'} available={state === 'onboarding' || Boolean(flags?.email)} onStart={() => show(state === 'onboarding' ? 'create' : 'login')} onHelp={() => show('help')} /> : <>
+  return <div className={state === 'guest' ? undefined : standalone ? 'staff-entry' : 'app'}>
+    {state === 'guest' ? <RudiaLanding available={flags?.email !== false} onStart={() => show('login')} /> : standalone ? <StaffWelcome onStart={() => show('create')} onHelp={() => show('help')} /> : <>
     <aside className="sidebar">
       <Brand />
       <button className="workspace-select" onClick={() => show('shop')}><span className="workspace-icon"><Store size={17} /></span><span><strong>{shop?.name ?? 'Mon établissement'}</strong><small>{role?.role === 'seller' ? 'Vendeur' : shop ? 'Gérant' : 'Espace fidélité'}</small></span><ChevronDown size={15} /></button>

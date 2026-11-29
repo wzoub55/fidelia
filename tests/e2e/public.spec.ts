@@ -7,11 +7,44 @@ test.beforeEach(() => {
 test('Accueil commerçant et entrée de connexion', async ({ page }) => {
   const response = await page.goto('/')
   expect(response?.headers()['content-security-policy']).toContain("'strict-dynamic'")
-  await expect(page.getByRole('heading', { name: 'Une carte de fidélité pour votre commerce' })).toBeVisible()
-  await page.getByRole('button', { name: 'Commencer ou me connecter' }).click()
+  await expect(page.getByRole('heading', { name: 'Donnez envie de revenir.' })).toBeVisible()
+  await page.getByRole('button', { name: 'Créer mon programme' }).first().click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Adresse e-mail' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Recevoir un code' })).toBeVisible()
+})
+
+test('Démonstration de la carte et aide à l’installation', async ({ page }) => {
+  await page.addInitScript(() => window.addEventListener('beforeinstallprompt', event => event.stopImmediatePropagation()))
+  await page.goto('/')
+  await page.getByRole('button', { name: '+ 1 passage' }).click()
+  await expect(page.getByText('4 sur 5 passages')).toBeVisible()
+  await page.getByRole('button', { name: '+ 1 passage' }).click()
+  await expect(page.getByText('Cadeau débloqué !')).toBeVisible()
+  await page.getByRole('button', { name: 'Rejouer' }).click()
+  await expect(page.getByText('3 sur 5 passages')).toBeVisible()
+  await page.getByRole('button', { name: 'Installer l’app' }).click()
+  await expect(page.getByRole('dialog', { name: 'Installer Rudia' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('Invitation native à installer Rudia quand le navigateur la fournit', async ({ page }) => {
+  await page.addInitScript(() => window.addEventListener('beforeinstallprompt', event => {
+    if (event.isTrusted) event.stopImmediatePropagation()
+  }))
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Installer l’app' }).click()
+  await expect(page.getByRole('dialog', { name: 'Installer Rudia' })).toBeVisible()
+  await page.getByRole('button', { name: 'Compris' }).click()
+  await page.evaluate(() => {
+    window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+      prompt: () => Promise.resolve(),
+      userChoice: Promise.resolve({ outcome: 'accepted' }),
+    }))
+  })
+  await page.getByRole('button', { name: 'Installer l’app' }).click()
+  await expect(page.getByRole('button', { name: 'Application installée' })).toBeVisible()
 })
 
 test('Contrôle de santé et raccourci de carte', async ({ request }) => {
@@ -22,6 +55,16 @@ test('Contrôle de santé et raccourci de carte', async ({ request }) => {
   const response = await request.get(card + '/manifest.webmanifest')
   expect(response.status()).toBe(200)
   expect(await response.json()).toMatchObject({ id: card, start_url: card, display: 'standalone' })
+})
+
+test('Aide publique, FAQ Wallet et contact accessibles sans compte', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('link', { name: 'FAQ et contact' }).click()
+  await expect(page).toHaveURL(/\/aide$/)
+  await expect(page.getByRole('heading', { name: 'Aide Rudia' })).toBeVisible()
+  await page.getByText('Comment ajouter ma carte à Apple Wallet ou Google Wallet', { exact: false }).click()
+  await expect(page.getByText('Ouvrez votre carte sur votre téléphone', { exact: false })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Contact', exact: true })).toBeVisible()
 })
 
 test('Affichette d’un commerce existant sans inscription', async ({ page, request }) => {
