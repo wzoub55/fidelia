@@ -1,7 +1,7 @@
 import { notFound, redirect } from 'next/navigation'
 import { headers } from 'next/headers'
 import QRCode from 'qrcode'
-import { Apple, CreditCard, MailCheck, Share2, Star, Store } from 'lucide-react'
+import { Apple, Bell, ChevronRight, CreditCard, MailCheck, Share2, ShieldCheck, Smartphone, Star, Store } from 'lucide-react'
 import { PublicLayout, PassPreview } from '@/components/public-layout'
 import { ShareLink } from '@/components/share'
 import { cardAuth, walletCard } from '@/lib/public'
@@ -36,6 +36,6 @@ export default async function MemberCard({ params, searchParams }: { params: Pro
     {card.shop.referral_stamps > 0 && <div className="campaign-preview stack"><strong><Share2 size={15} /> Parrainez un proche</strong><small className="muted">Vous gagnez {card.shop.referral_stamps} tampon{card.shop.referral_stamps > 1 ? 's' : ''} à son premier achat chez {card.shop.name}.</small><ShareLink url={share} text={'Je te recommande ' + card.shop.name + ' : inscris-toi avec mon lien pour ta carte de fidélité.'} /></div>}
     {card.shop.review_url && card.count > 0 && <a className="btn outline" href={card.shop.review_url} target="_blank" rel="noreferrer"><Star size={16} /> Donner mon avis sur {card.shop.name}</a>}
     {card.partners.length > 0 && <div className="stack"><strong><Store size={15} /> Commerces partenaires</strong>{card.partners.map(item => <div className="manage-item" key={item.slug}><div><strong>{item.name}</strong><small>{item.offer ?? 'Commerce partenaire du quartier'} · sur présentation de cette carte</small></div><a className="text-btn" href={'/inscription/' + item.slug}>Leur carte</a></div>)}</div>}
-    <div className="public-links"><a href={'/inscription/' + card.shop.slug + '?mode=recuperer'}>Ouvrir sur un autre appareil</a><a href={'/carte/' + id + '/preferences'}>Mes préférences</a><a href={'/carte/' + id + '/donnees'}>Mes données</a></div>
+    <nav className="link-list" aria-label="Ma carte"><a href={'/carte/' + id + '/preferences'}><Bell size={17} /> Notifications et offres<ChevronRight size={16} /></a><a href={'/inscription/' + card.shop.slug + '?mode=recuperer'}><Smartphone size={17} /> Ouvrir sur un autre téléphone<ChevronRight size={16} /></a><a href={'/carte/' + id + '/donnees'}><ShieldCheck size={17} /> Mes données<ChevronRight size={16} /></a></nav>
   </section></PublicLayout>
 }

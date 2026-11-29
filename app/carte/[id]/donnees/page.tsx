@@ -1,4 +1,5 @@
 import { notFound, redirect } from 'next/navigation'
+import { ArrowLeft } from 'lucide-react'
 import { PublicLayout } from '@/components/public-layout'
 import { cardAuth, walletCard } from '@/lib/public'
 export const dynamic = 'force-dynamic'
@@ -9,7 +10,7 @@ export default async function DataRights({ params, searchParams }: { params: Pro
   const card = await walletCard(id)
   if (!card || card.archived_at) notFound()
   const status = (await searchParams).etat
-  return <PublicLayout><section className="panel public-panel stack"><h1>Mes données</h1>
+  return <PublicLayout><section className="panel public-panel stack"><a className="back-link" href={'/carte/' + id}><ArrowLeft size={16} /> Ma carte</a><h1>Mes données</h1>
     <p className="muted">Carte de {card.shop.name}. Pour modifier votre adresse e-mail, contactez le commerce avec votre adresse vérifiée.</p>
     {status === 'ok' && <p className="toast" role="status">Coordonnées mises à jour.</p>}
     {status === 'erreur' && <p className="form-error" role="alert">La demande n’a pas pu être enregistrée.</p>}

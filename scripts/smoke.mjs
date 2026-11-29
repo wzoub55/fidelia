@@ -128,7 +128,11 @@ try {
   await rejects("select fidelia.fidelia_wallet_broadcast($1,$2,$3,'all',30::smallint,'Test','Encore')", [randomUUID(), manager, shop], /une notification Wallet par jour/)
   await q('select fidelia.fidelia_wallet_optout($1)', [third])
   assert.equal((await q("select * from fidelia.fidelia_wallet_targets($1,'all',30::smallint)", [shop])).length, 2)
-  ok('Notification Wallet gratuite : diffusion, limite quotidienne et désinscription')
+  await q("select fidelia.fidelia_resubscribe($1,'wallet')", [third])
+  assert.equal((await q("select * from fidelia.fidelia_wallet_targets($1,'all',30::smallint)", [shop])).length, 3)
+  await q("select fidelia.fidelia_resubscribe($1,'email')", [third])
+  assert.equal((await one("select allowed from fidelia.consent where card_id=$1 and channel='email'", [third])).allowed, true)
+  ok('Notification Wallet gratuite : diffusion, limite quotidienne, désinscription et réactivation')
 
   const code = (await card(third)).code
   const posKey = randomUUID()
