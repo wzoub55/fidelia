@@ -8,7 +8,7 @@ export function ShopProfile({ shop, onRefresh, onClosed }: { shop: Shop; onRefre
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget))
-    void api.run(async () => { await api.call('profile-save', data); api.report('Profil enregistré.'); onRefresh() })
+    void api.save('profile', async () => { await api.call('profile-save', data); onRefresh() })
   }
   function close(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -17,7 +17,7 @@ export function ShopProfile({ shop, onRefresh, onClosed }: { shop: Shop; onRefre
   }
   return <div className="manage-grid">
     <section className="panel manage-panel stack"><h2>Informations du commerce</h2>{api.status}
-      <form className="stack" onSubmit={submit}>
+      <form className="stack" onSubmit={submit} onChange={() => api.edited('profile')}>
         <label>Nom de l’établissement<input name="name" autoComplete="organization" minLength={2} maxLength={60} defaultValue={shop.name} required /></label>
         <label>Activité de l’établissement<input name="category" maxLength={40} defaultValue={shop.category ?? ''} /></label>
         <label>Adresse<input name="address" autoComplete="street-address" maxLength={160} defaultValue={shop.address ?? ''} /></label>
@@ -32,7 +32,7 @@ export function ShopProfile({ shop, onRefresh, onClosed }: { shop: Shop; onRefre
         <label>Validité des tampons (mois sans visite)<input name="stamps_validity_months" type="number" min={1} max={36} defaultValue={shop.stamps_validity_months ?? ''} /></label>
         <label>Validité des cadeaux (jours après obtention)<input name="reward_validity_days" type="number" min={7} max={365} defaultValue={shop.reward_validity_days ?? ''} /></label>
         <p className="muted small">Mettez le délai à 0 ou laissez la validité vide pour désactiver la règle correspondante.</p>
-        <button className="btn primary" disabled={api.busy}>Enregistrer le profil</button>
+        {api.saveButton('profile', 'Enregistrer le profil')}
       </form>
     </section>
     <section className="panel manage-panel stack"><h2>Données et accès</h2>

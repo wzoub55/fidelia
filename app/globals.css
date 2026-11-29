@@ -383,6 +383,15 @@ summary{cursor:pointer;font-weight:750;font-size:12px}
 @keyframes sheet{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
 @media (min-width:980px){.kpi-grid.with-amounts{grid-template-columns:repeat(4,minmax(0,1fr))}.sticky-actions{bottom:0}}
 .sticky-actions .btn{width:100%}
+.save-action .save-button{display:inline-grid;place-items:center}
+.save-button span{grid-area:1 / 1}
+.save-sizer{visibility:hidden}
+.save-announcement{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.save-action .form-error{margin:8px 0 0}
+.card-action>summary{display:list-item;list-style-position:inside;min-height:44px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;font-size:14px;line-height:1.4}
+.card-action>summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.action-toast{position:fixed;z-index:20;inset-inline:16px;bottom:calc(80px + env(safe-area-inset-bottom));margin:0 auto;width:fit-content;max-width:calc(100% - 32px);box-shadow:0 4px 18px #14251c26}
+@media (min-width:980px){.action-toast{bottom:24px}}
 
 /* ——— Pages client (mobile d’abord) ——— */
 .shop-hero{--card-color:#663aca;border-radius:20px;padding:18px;color:#fff;background:linear-gradient(150deg,#ffffff1f,#0000003d),var(--card-color);display:grid;gap:6px;margin-bottom:14px}

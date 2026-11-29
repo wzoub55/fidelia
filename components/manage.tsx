@@ -56,6 +56,8 @@ function Program({ dashboard, onRefresh }: { dashboard: Dashboard; onRefresh: ()
   const [progress, setProgress] = useState(0)
   const [cropping, setCropping] = useState(false)
   const logoError = useCallback((text: string) => api.setFeedback({ error: true, text }), [api.setFeedback])
+  const edited = api.edited
+  const changeLogo = useCallback((value: string) => { edited('program'); setLogo(value) }, [edited])
   function pick(id: string) {
     const model = findTemplate(id)
     setPurchase(model.purchase); setReward(model.reward); setThreshold(model.threshold); setColor(model.color); setProgress(0)
@@ -64,20 +66,20 @@ function Program({ dashboard, onRefresh }: { dashboard: Dashboard; onRefresh: ()
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget))
     if (cropping) return
-    void api.run(async () => { await api.call('program', { ...data, purchase, color, reward, threshold, logo }); api.report('Programme enregistré. Les cycles en cours conservent leur récompense.'); onRefresh() })
+    void api.save('program', async () => { await api.call('program', { ...data, purchase, color, reward, threshold, logo }); onRefresh() })
   }
   return <div className="manage-grid">
     <section className="panel manage-panel"><div className="panel-heading"><div><h2>Règle et personnalisation</h2><p>Les modifications de la règle s’appliquent au prochain cycle.</p></div><div className="feature-icon"><Ticket size={19} /></div></div>
-      {api.status}<form className="stack" onSubmit={submit}>
+      {api.status}<form className="stack" onSubmit={submit} onChange={() => api.edited('program')}>
         <TemplateSelect onPick={pick} />
         <label>Achat éligible<input value={purchase} onChange={event => setPurchase(event.target.value)} minLength={2} maxLength={100} required /></label>
         <label>Achats payés avant le cadeau<input type="number" min={1} max={30} value={Number.isNaN(threshold) ? '' : threshold} onChange={event => { setThreshold(event.target.valueAsNumber); setProgress(0) }} required /></label>
         <label>Récompense<input value={reward} onChange={event => setReward(event.target.value)} minLength={2} maxLength={100} required /></label>
         <label>Couleur<input type="color" value={color} onChange={event => setColor(event.target.value)} /></label>
-        <LogoCrop logo={logo} onChange={setLogo} onBusy={setCropping} onError={logoError} />
+        <LogoCrop logo={logo} onChange={changeLogo} onBusy={setCropping} onError={logoError} />
         <TimezoneSelect value={shop.timezone} />
         <label>Lien de réservation ou de commande<input name="booking" type="url" defaultValue={shop.booking_url ?? ''} placeholder="https://..." /></label>
-        <div className="sticky-actions"><button className="btn primary" disabled={api.busy || cropping}>Enregistrer le programme <ArrowRight size={16} /></button></div>
+        <div className="sticky-actions">{api.saveButton('program', 'Enregistrer le programme', cropping)}</div>
       </form>
     </section>
     <section className="panel manage-panel"><div className="panel-heading"><div><h2>Aperçu de la carte</h2><p>Composition indicative pour Apple Wallet et Google Wallet.</p></div><div className="feature-icon"><Gift size={19} /></div></div>
@@ -99,18 +101,18 @@ function Growth({ dashboard, onRefresh }: { dashboard: Dashboard; onRefresh: () 
   useEffect(() => { setLat(shop.latitude?.toString() ?? ''); setLng(shop.longitude?.toString() ?? '') }, [shop.latitude, shop.longitude])
   function locate() {
     if (!navigator.geolocation) { api.setFeedback({ error: true, text: 'Géolocalisation indisponible sur cet appareil.' }); return }
-    navigator.geolocation.getCurrentPosition(position => { setLat(position.coords.latitude.toFixed(6)); setLng(position.coords.longitude.toFixed(6)) }, () => api.setFeedback({ error: true, text: 'Position refusée. Saisissez-la à la main.' }))
+    navigator.geolocation.getCurrentPosition(position => { api.edited('growth'); setLat(position.coords.latitude.toFixed(6)); setLng(position.coords.longitude.toFixed(6)) }, () => api.setFeedback({ error: true, text: 'Position refusée. Saisissez-la à la main.' }))
   }
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     const settings = { welcome_stamps: Number(data.welcome), referral_stamps: Number(data.referral), birthday_stamps: Number(data.birthday), happy_hours: hours, review_url: data.review ?? '', partner_offer: data.offer ?? '', latitude: lat ? Number(lat) : null, longitude: lng ? Number(lng) : null }
-    void api.run(async () => { const reply = await api.call('growth-save', { settings }); setShop(reply.shop); api.report('Réglages enregistrés. Les cartes Wallet se mettent à jour.'); onRefresh() })
+    void api.save('growth', async () => { const reply = await api.call('growth-save', { settings }); setShop(reply.shop); onRefresh() })
   }
   const update = (index: number, patch: Partial<HappyHour>) => setHours(list => list.map((item, position) => position === index ? { ...item, ...patch } : item))
   return <div className="manage-grid">
     <section className="panel manage-panel"><div className="panel-heading"><div><h2>Moteurs d’adhésion</h2><p>Les clients reçoivent ces bonus automatiquement.</p></div><div className="feature-icon"><Rocket size={19} /></div></div>
-      {api.status}<form className="stack" onSubmit={save} key={shop.id + shop.welcome_stamps + shop.review_url}>
+      {api.status}<form className="stack" onSubmit={save} onChange={() => api.edited('growth')} onClick={event => { if ((event.target as Element).closest('button[type="button"]')) api.edited('growth') }} key={shop.id + shop.welcome_stamps + shop.review_url}>
         <details className="section" open><summary><Sparkles size={16} /> Bonus automatiques</summary><div className="stack">
           <div className="field-row"><label>Tampons à l’inscription<input name="welcome" type="number" inputMode="numeric" min={0} max={10} defaultValue={shop.welcome_stamps} /></label><label>Tampons au parrain<input name="referral" type="number" inputMode="numeric" min={0} max={10} defaultValue={shop.referral_stamps} /></label></div>
           <label>Tampons le jour de l’anniversaire<input name="birthday" type="number" inputMode="numeric" min={0} max={10} defaultValue={shop.birthday_stamps} /></label>
@@ -135,7 +137,7 @@ function Growth({ dashboard, onRefresh }: { dashboard: Dashboard; onRefresh: () 
           <button type="button" className="btn outline" onClick={locate}><MapPin size={15} /> Utiliser ma position actuelle</button>
           <div className="field-row"><label>Latitude<input inputMode="decimal" value={lat} onChange={event => setLat(event.target.value)} /></label><label>Longitude<input inputMode="decimal" value={lng} onChange={event => setLng(event.target.value)} /></label></div>
         </div></details>
-        <div className="sticky-actions"><button className="btn primary" disabled={api.busy}>Enregistrer <ArrowRight size={16} /></button></div>
+        <div className="sticky-actions">{api.saveButton('growth', 'Enregistrer les réglages')}</div>
       </form>
     </section>
     <section className="panel manage-panel stack"><div className="panel-heading"><div><h2>Caisse connectée</h2><p>Votre intégrateur peut connecter votre logiciel de caisse à l’API Rudia pour valider les passages.</p></div><div className="feature-icon"><KeyRound size={19} /></div></div>

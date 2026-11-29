@@ -94,18 +94,18 @@ export function Automations({ dashboard }: { dashboard: Dashboard }) {
   function save(kind: string, event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
-    void api.run(async () => { await load('automation-save', { kind, enabled: data.enabled === 'on', channel: data.channel, days: Number(data.days ?? 30), message: data.message }); api.report('Relance enregistrée.') })
+    void api.save(kind, async () => { await load('automation-save', { kind, enabled: data.enabled === 'on', channel: data.channel, days: Number(data.days ?? 30), message: data.message }) })
   }
   const wallet = dashboard.features.apple || dashboard.features.google
   const email = dashboard.features.email
   if (!wallet && !email && !list.some(item => item.enabled)) return null
   return <section className="panel manage-panel stack" style={{ marginTop: 20 }}><div className="panel-heading"><div><h2>Relances automatiques</h2><p>Activez-les une fois : Rudia s’en occupe chaque jour, sans doublon et en respectant les désinscriptions.</p></div><div className="feature-icon"><Rocket size={19} /></div></div><ProBadge dashboard={dashboard} />
     <label className="field">Heure d’envoi des relances (fuseau du commerce)<select value={hour} disabled={api.busy} onChange={event => { const value = Number(event.target.value); void api.run(async () => { await load('automation-hour', { hour: value }); api.report('Les relances partiront chaque jour à partir de ' + value + ' h.') }) }}>{Array.from({ length: 16 }, (_, index) => index + 6).map(value => <option key={value} value={value}>{value} h</option>)}</select></label>
-    {api.status}<div className="manage-grid">{Object.entries(automationText).map(([kind, info]) => { const current = list.find(item => item.kind === kind); const Icon = info.icon; return <form key={kind + JSON.stringify(current)} className="stack campaign-preview" onSubmit={event => save(kind, event)}>
+    {api.status}<div className="manage-grid">{Object.entries(automationText).map(([kind, info]) => { const current = list.find(item => item.kind === kind); const Icon = info.icon; return <form key={kind + JSON.stringify(current)} className="stack campaign-preview" onSubmit={event => save(kind, event)} onChange={() => api.edited(kind)}>
       <strong><Icon size={16} /> {info.title}</strong><small className="muted">{info.help} · {runs.find(item => item.kind === kind)?.total ?? 0} envoi(s) sur 30 jours</small>
       <label className="check"><input type="checkbox" name="enabled" defaultChecked={current?.enabled} /> Activer</label>
       <label>Canal<select name="channel" defaultValue={current?.channel ?? (wallet ? 'wallet' : 'email')}>{wallet && <option value="wallet">Notification Wallet (gratuite)</option>}{email && <option value="email">E-mail (membres ayant accepté)</option>}{current && ((current.channel === 'wallet' && !wallet) || (current.channel === 'email' && !email)) && <option value={current.channel}>Canal actuel indisponible</option>}</select></label>
       {kind === 'winback' && <label>Après (jours sans visite)<input name="days" type="number" min={7} max={365} defaultValue={current?.days ?? 30} /></label>}
       <label>Message<textarea name="message" rows={2} maxLength={300} minLength={3} required defaultValue={current?.message ?? info.message} /></label>
-      <button className="btn outline" disabled={api.busy}>Enregistrer</button></form> })}</div></section>
+      {api.saveButton(kind, 'Enregistrer la relance', false, 'outline')}</form> })}</div></section>
 }
