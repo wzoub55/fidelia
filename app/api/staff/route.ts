@@ -3,7 +3,9 @@ import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { asUser, cardSql, configured, movementSql, origin, row, rows, rpc, rpcValue } from '@/lib/db'
 import { currentUser, requestLogin, sessionCookie } from '@/lib/auth'
-import { sendEmail } from '@/lib/mailer'
+import { mailEnabled, sendEmail } from '@/lib/mailer'
+import { emails, type Brand } from '@/lib/emails'
+import { notifyManagers } from '@/lib/notify'
 import { billingAction, requirePro, shopPlan } from '@/lib/billing'
 import { campaignAction } from '@/lib/campaigns'
 import { assistantEnabled, draftCampaign, monthlyReport, type ShopContext } from '@/lib/assistant'
@@ -23,13 +25,16 @@ const ok = (data: object) => NextResponse.json(data, { headers: { 'Cache-Control
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } })
 const shopSelect = 'select ' + shopColumns + ',s.current_program from fidelia.shops s'
 
-async function inviteEmail(shop: string, to: string) {
-  if (!process.env.RESEND_API_KEY || !process.env.MAIL_FROM) return false
+async function inviteEmail(shop: string, to: string, role: 'manager' | 'seller') {
+  if (!mailEnabled() && process.env.NODE_ENV === 'production') return false
   try {
-    await sendEmail(to, 'Votre invitation à Fidélia', 'Vous êtes invité à rejoindre ' + shop + '. Ouvrez ' + origin() + ' et connectez-vous avec cette adresse.', 'invite-' + randomBytes(16).toString('hex'))
-    return true
+    const brand = await row<Brand>('select id,name,color from fidelia.shops where id=$1', [shop])
+    if (!brand) return false
+    await sendEmail(to, emails.invite(brand, role), 'invite-' + randomBytes(16).toString('hex'))
+    return mailEnabled()
   } catch { return false }
 }
+const insightDays = z.coerce.number().int().refine(value => [7, 30, 90, 365].includes(value)).default(30)
 async function context(shop: string): Promise<ShopContext> {
   const data = await row<{ name: string; category: string | null; reward: string; threshold: number; booking_url: string | null }>('select s.name,s.category,s.booking_url,p.reward,p.threshold from fidelia.shops s join fidelia.programs p on p.id=s.current_program where s.id=$1', [shop])
   if (!data) throw new Error('Accès refusé')
@@ -89,7 +94,7 @@ export async function POST(request: NextRequest) {
       // Le programme vient d’être créé, sans carte : on applique le modèle choisi.
       await rows('update fidelia.programs p set threshold=$2,purchase=$3,reward=$4 from fidelia.shops s where s.id=$1 and p.id=s.current_program', [shop, model.threshold, model.purchase, model.reward])
       await rows('update fidelia.shops set color=$2,category=$3 where id=$1', [shop, model.color, model.category])
-      return ok({ shop, ...(manager ? { sent: await inviteEmail(shopName, manager) } : {}) })
+      return ok({ shop, ...(manager ? { sent: await inviteEmail(shop!, manager, 'manager') } : {}) })
     }
     if (body.action === 'admin-list' || body.action === 'admin-toggle') {
       if (!isAdmin) return fail('Accès refusé', 403)
@@ -130,6 +135,22 @@ export async function POST(request: NextRequest) {
       if (!ids.length) return ok({ cards: [] })
       return ok({ cards: await rows(cardSql('c.shop_id=$1 and c.id=any($2::uuid[])') + ' order by c.created_at desc', [shopId, ids]) })
     }
+    if (body.action === 'pulse') {
+      // Rafraîchissement léger après un passage : compteurs du jour et journal, sans recharger les membres.
+      const [metrics, movement] = await Promise.all([
+        rpcValue('fidelia_metrics', { p_shop: shopId }),
+        rows(movementSql('m.shop_id=$1') + ' order by m.occurred_at desc limit 100', [shopId]),
+      ])
+      return ok({ metrics, movement })
+    }
+    if (body.action === 'insights') return ok({ insights: await rpcValue('fidelia_insights', { p_shop: shopId, p_days: insightDays.parse(body.days) }) })
+    if (body.action === 'team-leave') {
+      // Un établissement garde toujours au moins un gérant.
+      if (manager && (await row<{ n: number }>("select count(*) as n from fidelia.staff where shop_id=$1 and role='manager'", [shopId]))!.n < 2)
+        return fail('Accès refusé : nommez un autre gérant avant de quitter cet établissement.', 409)
+      await rows('delete from fidelia.staff where shop_id=$1 and user_id=$2', [shopId, actor])
+      return ok({ done: true })
+    }
     if (body.action === 'ai-draft') {
       if (!manager && !staff.marketing) return fail('Accès refusé', 403)
       await requirePro(shopId)
@@ -143,8 +164,10 @@ export async function POST(request: NextRequest) {
     if (!manager) return fail('Accès refusé', 403)
     if (body.action.startsWith('billing-')) return ok(await billingAction(shopId, address, body.action, z.enum(['essentiel', 'pro']).optional().parse(body.plan)))
     if (body.action === 'program') {
-      const params = z.object({ purchase: z.string().trim().min(2).max(100), reward: z.string().trim().min(2).max(100), threshold: z.coerce.number().int().min(1).max(30), color: z.string().regex(/^#[0-9a-f]{6}$/i), logo: z.union([z.literal(''), z.string().max(100000).regex(/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i)]), booking: z.union([z.literal(''), z.url({ protocol: /^https$/ })]), timezone: zone }).parse(body)
-      await rpc('update_fidelia_program', { p_actor: actor, p_shop: shopId, p_purchase: params.purchase, p_reward: params.reward, p_threshold: params.threshold, p_color: params.color, p_logo: params.logo || null, p_booking: params.booking || null, p_zone: params.timezone })
+      const params = z.object({ purchase: z.string().trim().min(2).max(100), reward: z.string().trim().min(2).max(100), threshold: z.coerce.number().int().min(1).max(30), color: z.string().regex(/^#[0-9a-f]{6}$/i), logo: z.union([z.literal(''), z.string().max(100000).regex(/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i), z.string().regex(/^\/api\/wallet\/image\/[0-9a-f-]{36}\/logo\?v=[0-9a-f]{10}$/)]), booking: z.union([z.literal(''), z.url({ protocol: /^https$/ })]), timezone: zone }).parse(body)
+      // L’adresse du logo actuel signifie « inchangé » : on conserve l’image enregistrée.
+      const logo = params.logo.startsWith('/api/') ? (await row<{ logo: string | null }>('select logo from fidelia.shops where id=$1', [shopId]))?.logo ?? null : params.logo || null
+      await rpc('update_fidelia_program', { p_actor: actor, p_shop: shopId, p_purchase: params.purchase, p_reward: params.reward, p_threshold: params.threshold, p_color: params.color, p_logo: logo, p_booking: params.booking || null, p_zone: params.timezone })
       return ok({ done: true })
     }
     if (body.action === 'growth' || body.action === 'growth-save') {
@@ -170,10 +193,12 @@ export async function POST(request: NextRequest) {
       await rows('update fidelia.shops set api_key_hash=$2 where id=$1', [shopId, hash(secret)])
       return ok({ key: secret, endpoint: origin() + '/api/caisse/v1/passages' })
     }
-    if (body.action === 'automations' || body.action === 'automation-save') {
+    if (body.action === 'automations' || body.action === 'automation-save' || body.action === 'automation-hour') {
+      if (body.action === 'automation-hour') await rows('update fidelia.shops set automation_hour=$2 where id=$1', [shopId, z.coerce.number().int().min(6).max(21).parse(body.hour)])
       if (body.action === 'automation-save') {
         const input = z.object({ kind: z.enum(['birthday', 'winback', 'near']), enabled: z.boolean(), channel: z.enum(['wallet', 'email']), days: z.coerce.number().int().min(7).max(365), message: z.string().trim().min(3).max(300) }).parse(body)
         if (input.enabled) await requirePro(shopId)
+        if (input.enabled && input.channel === 'email' && !mailEnabled()) throw new Error('Messagerie non configurée : choisissez la notification Wallet ou configurez Resend.')
         await rows(`insert into fidelia.automations(shop_id,kind,enabled,channel,days,message) values($1,$2,$3,$4,$5,$6)
           on conflict(shop_id,kind) do update set enabled=excluded.enabled,channel=excluded.channel,days=excluded.days,message=excluded.message,updated_at=now()`, [shopId, input.kind, input.enabled, input.channel, input.days, input.message])
       }
@@ -181,16 +206,23 @@ export async function POST(request: NextRequest) {
         rows('select kind,enabled,channel,days,message from fidelia.automations where shop_id=$1', [shopId]),
         rows("select kind,count(*) as total from fidelia.automation_runs where shop_id=$1 and at>now()-interval '30 days' group by kind", [shopId]),
       ])
-      return ok({ automations: list, runs })
+      const hour = await row<{ automation_hour: number }>('select automation_hour from fidelia.shops where id=$1', [shopId])
+      return ok({ automations: list, runs, hour: hour?.automation_hour ?? 10 })
     }
     if (body.action.startsWith('partner')) {
       if (body.action === 'partner-request') {
         const slug = z.string().trim().toLowerCase().regex(/^[a-z0-9-]{2,80}$/).parse(String(body.slug).replace(/^.*\/(inscription|quartier)\//, '').replace(/[?#].*$/, ''))
         const target = await row<{ id: string }>('select id from fidelia.shops where slug=$1 and not suspended and not is_demo', [slug])
         if (!target || target.id === shopId) throw new Error('Partenariat : établissement introuvable.')
-        await rows('insert into fidelia.partnerships(requester,target) values($1,$2) on conflict do nothing', [shopId, target.id])
+        const created = await row('insert into fidelia.partnerships(requester,target) values($1,$2) on conflict do nothing returning id', [shopId, target.id])
+        if (created) await notifyManagers(target.id, 'partner', shopId, staff.name + ' vous propose un partenariat', 'Nouvelle demande de partenariat',
+          [staff.name + ' souhaite échanger des clients avec vous : chaque carte affichera l’offre de l’autre commerce.', 'Acceptez ou refusez la demande depuis l’écran Quartier de votre espace.'], { label: 'Voir la demande', url: origin() + '/?vue=quartier' }).catch(error => console.error(error))
       }
-      if (body.action === 'partner-accept') await rows('update fidelia.partnerships set accepted_at=now() where id=$1 and target=$2 and accepted_at is null', [uuid.parse(body.id), shopId])
+      if (body.action === 'partner-accept') {
+        const accepted = await row<{ requester: string }>('update fidelia.partnerships set accepted_at=now() where id=$1 and target=$2 and accepted_at is null returning requester', [uuid.parse(body.id), shopId])
+        if (accepted) await notifyManagers(accepted.requester, 'partner-accepted', shopId, staff.name + ' a accepté votre partenariat', 'Partenariat accepté',
+          ['Vos cartes affichent désormais l’offre de ' + staff.name + ', et inversement.', 'Pensez à renseigner votre propre offre partenaire dans Croissance.'], { label: 'Voir mes partenaires', url: origin() + '/?vue=quartier' }).catch(error => console.error(error))
+      }
       if (body.action === 'partner-remove') await rows('delete from fidelia.partnerships where id=$1 and (requester=$2 or target=$2)', [uuid.parse(body.id), shopId])
       if (body.action !== 'partners' && body.action !== 'partner-request' && body.action !== 'partner-accept' && body.action !== 'partner-remove') return fail('Action inconnue.', 404)
       return ok({ partners: await rows(`select x.id,x.accepted_at,x.requester=$1 as outgoing,s.name,s.slug,s.partner_offer as offer from fidelia.partnerships x
@@ -207,14 +239,17 @@ export async function POST(request: NextRequest) {
       if (body.action === 'team-invite') {
         const to = email.parse(body.email)
         if (await row('select 1 from fidelia.staff where shop_id=$1 and email=$2', [shopId, to])) return fail('Cette personne fait déjà partie de l’équipe.', 409)
-        await rows(`insert into fidelia.invites(shop_id,email,role,paper,marketing,expires_at) values($1,$2,'seller',$3,$4,now()+interval '7 days')
-          on conflict(shop_id,email) do update set paper=excluded.paper,marketing=excluded.marketing,expires_at=excluded.expires_at`, [shopId, to, bool.parse(body.paper), bool.parse(body.marketing)])
-        return ok({ sent: await inviteEmail(staff.name, to) })
+        const role = z.enum(['seller', 'manager']).default('seller').parse(body.role)
+        await rows(`insert into fidelia.invites(shop_id,email,role,paper,marketing,expires_at) values($1,$2,$3,$4,$5,now()+interval '7 days')
+          on conflict(shop_id,email) do update set role=excluded.role,paper=excluded.paper,marketing=excluded.marketing,expires_at=excluded.expires_at`, [shopId, to, role, role === 'manager' || bool.parse(body.paper), role === 'manager' || bool.parse(body.marketing)])
+        return ok({ sent: await inviteEmail(shopId, to, role) })
       }
       if (body.action === 'team-revoke') {
         const id = uuid.parse(body.user)
-        if (body.pending === true) await rows("delete from fidelia.invites where shop_id=$1 and role='seller' and id=$2", [shopId, id])
-        else await rows("delete from fidelia.staff where shop_id=$1 and role='seller' and user_id=$2", [shopId, id])
+        if (id === actor) return fail('Accès refusé : utilisez « Quitter l’établissement ».', 409)
+        // Un gérant peut retirer un autre gérant ; l’établissement en garde toujours au moins un (vous).
+        if (body.pending === true) await rows('delete from fidelia.invites where shop_id=$1 and id=$2', [shopId, id])
+        else await rows('delete from fidelia.staff where shop_id=$1 and user_id=$2', [shopId, id])
       }
       if (body.action === 'team-edit') await rows("update fidelia.staff set paper=$3,marketing=$4 where shop_id=$1 and role='seller' and user_id=$2", [shopId, uuid.parse(body.user), bool.parse(body.paper), bool.parse(body.marketing)])
       const [members, invites] = await Promise.all([

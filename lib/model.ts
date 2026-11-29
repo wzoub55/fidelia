@@ -2,7 +2,7 @@ export type HappyHour = { days: number[]; start: string; end: string; multiplier
 export type Shop = {
   id: string; name: string; slug: string; color: string; timezone: string; logo: string | null; booking_url: string | null; suspended: boolean
   welcome_stamps: number; referral_stamps: number; birthday_stamps: number; happy_hours: HappyHour[]; review_url: string | null
-  latitude: number | null; longitude: number | null; partner_offer: string | null; category: string | null; is_demo: boolean
+  latitude: number | null; longitude: number | null; partner_offer: string | null; category: string | null; is_demo: boolean; automation_hour: number
 }
 export type Program = { id: string; shop_id: string; threshold: number; purchase: string; reward: string }
 export type Access = { role: 'manager' | 'seller'; paper: boolean; marketing: boolean; shop: Shop }
@@ -14,7 +14,7 @@ export type Kind = 'purchase' | 'reward' | 'paper' | 'reversal' | 'bonus'
 export type Movement = { id: string; kind: Kind; before_count: number; after_count: number; occurred_at: string; reason: string | null; spend_cents: number | null; amount: number | null; card: Pick<Card, 'first_name' | 'last_name'>; actor_label?: string }
 export type Metrics = { purchases: number; enrollments: number; rewards: number; returning: number; eligible: number; available: number; absent: number; week: { day: string; total: number }[] }
 export type Insights = {
-  revenueToday: number; revenue30: number; basket30: number; withAmount30: number; visits30: number; members: number
+  days: number; revenueToday: number; revenue: number; basket: number; withAmount: number; visits: number; newMembers: number; members: number; inWallet: number
   referred: number; referralsConverted: number; birthdaysMonth: number; top: { first: string; last: string; visits: number; spend: number }[]
 }
 export type Dashboard = { access: Access[]; shop: Shop; program: Program; members: Card[]; movement: Movement[]; metrics: Metrics; insights: Insights; email: string; isAdmin: boolean; plan: Plan }

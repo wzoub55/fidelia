@@ -4,6 +4,7 @@ import { SignJWT, jwtVerify } from 'jose'
 import { cookies } from 'next/headers'
 import { origin, row, rows } from './db'
 import { sendEmail } from './mailer'
+import { emails } from './emails'
 import { hash } from './public'
 
 export const sessionCookie = 'fidelia-session'
@@ -32,12 +33,7 @@ export async function requestLogin(email: string) {
   const token = randomBytes(32).toString('base64url')
   await rows("insert into fidelia.login_tokens(hash,email,expires_at) values($1,$2,now()+interval '20 minutes')", [hash(token), email])
   const link = origin() + '/auth/ouvrir?token=' + token
-  if (!process.env.RESEND_API_KEY || !process.env.MAIL_FROM) {
-    if (process.env.NODE_ENV === 'production') throw new Error('Messagerie non configurée.')
-    console.info('[Fidélia] Lien de connexion pour ' + email + ' : ' + link)
-    return
-  }
-  await sendEmail(email, 'Votre lien de connexion Fidélia', 'Ouvrez ce lien dans les 20 minutes pour accéder à votre espace :\n\n' + link, 'login-' + hash(token))
+  await sendEmail(email, emails.staffLogin(link), 'login-' + hash(token))
 }
 /** Consomme le lien et renvoie le compte, créé à la première connexion. */
 export async function consumeLogin(token: string) {

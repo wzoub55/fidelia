@@ -1,29 +1,41 @@
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
+import { headers } from 'next/headers'
 import QRCode from 'qrcode'
-import { Apple, CreditCard, Share2, Star, Store } from 'lucide-react'
+import { Apple, CreditCard, MailCheck, Share2, Star, Store } from 'lucide-react'
 import { PublicLayout, PassPreview } from '@/components/public-layout'
+import { ShareLink } from '@/components/share'
 import { cardAuth, walletCard } from '@/lib/public'
 import { referralLink, walletAvailability } from '@/lib/wallet'
 export const dynamic = 'force-dynamic'
 
-export default async function MemberCard({ params }: { params: Promise<{ id: string }> }) {
+const recent = (at: string | null, days: number) => Boolean(at && Date.now() - new Date(at).getTime() < days * 86400000)
+export default async function MemberCard({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ bienvenue?: string; verifie?: string }> }) {
   const { id } = await params
-  if (!(await cardAuth(id))) notFound()
+  const { bienvenue, verifie } = await searchParams
   const card = await walletCard(id)
   if (!card || card.archived_at) notFound()
+  // Accès expiré ou autre appareil : on propose de recevoir un lien plutôt qu’une page introuvable.
+  if (!(await cardAuth(id))) redirect('/inscription/' + card.shop.slug + '?mode=recuperer&expire=1')
   const qr = await QRCode.toDataURL('fidelia:' + card.scan_token, { width: 230, margin: 2 })
   const enabled = card.shop.suspended ? { apple: false, google: false } : walletAvailability()
+  // Un seul bouton Wallet selon l’appareil ; les deux sur ordinateur.
+  const agent = (await headers()).get('user-agent') ?? ''
+  const device = /iPhone|iPad|iPod/i.test(agent) ? 'apple' : /Android/i.test(agent) ? 'google' : 'both'
+  const apple = enabled.apple && device !== 'google'
+  const google = enabled.google && device !== 'apple'
   const share = referralLink(card)
   return <PublicLayout><section className="panel public-panel stack">
-    <div><h1>Bonjour {card.first_name}</h1><p className="muted">Présentez votre carte au comptoir pour compter votre prochain achat.</p></div>
-    {card.wallet_message && <p className="toast" role="status">{card.wallet_message}</p>}
-    <PassPreview name={card.shop.name} logo={card.shop.logo} color={card.shop.color} count={card.count} threshold={card.program.threshold} reward={card.program.reward} first={card.first_name} qr={qr} code={card.code} />
-    {enabled.apple && <a className="btn primary" href={'/api/wallet/apple/' + id}><Apple size={17} /> Ajouter à Apple Wallet</a>}
-    {enabled.google && <a className="btn outline" href={'/api/wallet/google/' + id}><CreditCard size={17} /> Ajouter à Google Wallet</a>}
-    {!enabled.apple && !enabled.google && <p className="muted">L’ajout aux Wallet est indisponible pour le moment.</p>}
-    {card.shop.referral_stamps > 0 && <div className="manage-item"><div><strong><Share2 size={15} /> Parrainez un proche</strong><small>Vous gagnez {card.shop.referral_stamps} tampon{card.shop.referral_stamps > 1 ? 's' : ''} à son premier achat. Partagez ce lien :</small><small className="code wrap">{share}</small></div></div>}
+    <div><h1>{bienvenue ? 'Bienvenue ' : 'Bonjour '}{card.first_name}</h1><p className="muted">{bienvenue ? 'Votre carte est prête. Ajoutez-la à votre téléphone puis présentez-la au comptoir.' : 'Présentez votre carte au comptoir pour compter votre prochain achat.'}</p></div>
+    {verifie && <p className="toast" role="status"><MailCheck size={16} />Adresse e-mail confirmée.</p>}
+    {!card.email_verified_at && !verifie && <p className="muted"><MailCheck size={14} /> Un e-mail vous a été envoyé pour confirmer votre adresse. Il permet de retrouver votre carte sur un autre téléphone.</p>}
+    {card.wallet_message && recent(card.wallet_message_at, 7) && <p className="toast" role="status">{card.wallet_message}</p>}
+    <PassPreview name={card.shop.name} logo={card.shop.logo ? '/api/wallet/image/' + card.shop_id + '/logo' : null} color={card.shop.color} count={card.count} threshold={card.program.threshold} reward={card.program.reward} first={card.first_name} qr={qr} code={card.code} />
+    {apple && <a className="btn primary" href={'/api/wallet/apple/' + id}><Apple size={17} /> Ajouter à Apple Wallet</a>}
+    {google && <a className={apple ? 'btn outline' : 'btn primary'} href={'/api/wallet/google/' + id}><CreditCard size={17} /> Ajouter à Google Wallet</a>}
+    {!enabled.apple && !enabled.google && <p className="muted">L’ajout au Wallet arrive bientôt. En attendant, gardez cette page dans vos favoris : elle reste accessible sur ce téléphone.</p>}
+    {card.shop.referral_stamps > 0 && <div className="campaign-preview stack"><strong><Share2 size={15} /> Parrainez un proche</strong><small className="muted">Vous gagnez {card.shop.referral_stamps} tampon{card.shop.referral_stamps > 1 ? 's' : ''} à son premier achat chez {card.shop.name}.</small><ShareLink url={share} text={'Je te recommande ' + card.shop.name + ' : inscris-toi avec mon lien pour ta carte de fidélité.'} /></div>}
     {card.shop.review_url && card.count > 0 && <a className="btn outline" href={card.shop.review_url} target="_blank" rel="noreferrer"><Star size={16} /> Donner mon avis sur {card.shop.name}</a>}
     {card.partners.length > 0 && <div className="stack"><strong><Store size={15} /> Commerces partenaires</strong>{card.partners.map(item => <div className="manage-item" key={item.slug}><div><strong>{item.name}</strong><small>{item.offer ?? 'Commerce partenaire du quartier'} · sur présentation de cette carte</small></div><a className="text-btn" href={'/inscription/' + item.slug}>Leur carte</a></div>)}</div>}
-    <div className="public-links"><a href={'/inscription/' + card.shop.slug + '?mode=recuperer'}>Récupérer ma carte</a><a href={'/carte/' + id + '/preferences'}>Mes préférences</a><a href={'/carte/' + id + '/donnees'}>Mes données</a></div>
+    <div className="public-links"><a href={'/inscription/' + card.shop.slug + '?mode=recuperer'}>Ouvrir sur un autre appareil</a><a href={'/carte/' + id + '/preferences'}>Mes préférences</a><a href={'/carte/' + id + '/donnees'}>Mes données</a></div>
   </section></PublicLayout>
 }

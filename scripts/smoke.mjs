@@ -42,9 +42,12 @@ try {
   await q('update fidelia.shops set billing_required=false where id=$1', [shop])
   ok('Commerce créé (formule gratuite, bonus de bienvenue par défaut)')
 
-  const first = await enroll(shop, 'lina@example.invalid', { first: 'Lina', last: '', phone: '', email: true, sms: false, month: '', day: '', ref: '' })
+  const lina = { first: 'Lina', last: '', phone: '', email: true, sms: false, month: '', day: '', ref: '' }
+  const first = (await one('select fidelia.fidelia_enroll($1,$2,$3) as id', [shop, 'lina@example.invalid', JSON.stringify(lina)])).id
   assert.equal((await card(first)).count, 1)
-  ok('Inscription allégée (prénom + e-mail) et 1 tampon de bienvenue')
+  assert.equal((await card(first)).email_verified_at, null)
+  assert.equal((await one('select fidelia.fidelia_enroll($1,$2,$3) as id', [shop, 'lina@example.invalid', JSON.stringify(lina)])).id, null)
+  ok('Carte instantanée (prénom + e-mail), 1 tampon de bienvenue, adresse existante non révélée')
 
   const today = await one("select extract(month from now() at time zone 'Europe/Paris')::int as m, extract(day from now() at time zone 'Europe/Paris')::int as d")
   const referral = (await card(first)).referral_code
@@ -75,6 +78,14 @@ try {
   assert.equal((await card(first)).count, 4)
   assert.match((await one('select reason from fidelia.movements where card_id=$1 order by version desc limit 1', [first])).reason, /Bonus x2/)
   ok('Heure bonus : un achat compte double')
+  const emailTargets = async () => (await q("select * from fidelia.fidelia_targets($1,'email','absent',0::smallint)", [shop])).length
+  assert.equal(await emailTargets(), 0)
+  const verify = randomUUID()
+  assert.equal((await one('select fidelia.fidelia_member_request($1,$2,$3,null) as sent', [shop, 'lina@example.invalid', verify])).sent, true)
+  assert.equal((await one('select fidelia.fidelia_consume_member($1) as id', [verify])).id, first)
+  assert.notEqual((await card(first)).email_verified_at, null)
+  assert.equal(await emailTargets(), 1)
+  ok('Double opt-in : offres e-mail seulement après confirmation de l’adresse')
 
   const third = await enroll(shop, 'nora@example.invalid', { first: 'Nora', email: false, sms: false, month: '', day: '', ref: '' })
   let c3 = await card(third)
@@ -93,14 +104,24 @@ try {
   assert.equal((await card(first)).count, 0)
   ok('Carte pleine 9/9, cadeau remis, nouveau cycle à 0')
 
-  await q("insert into fidelia.automations(shop_id,kind,enabled,channel,days,message) values($1,'birthday',true,'wallet',30,'Joyeux anniversaire !')", [shop])
+  await q('update fidelia.cards set wallet_added_at=now() where id=any($1::uuid[])', [[first, second, third]])
+  const fourth = await enroll(shop, 'yanis@example.invalid', { first: 'Yanis', email: false, sms: false, month: String(today.m), day: String(today.d), ref: '' })
+  await q("insert into fidelia.automations(shop_id,kind,enabled,channel,days,message) values($1,'birthday',true,'wallet',30,'Joyeux anniversaire !'),($1,'winback',true,'email',365,'Vous nous manquez')", [shop])
+  await q('update fidelia.shops set automation_hour=23 where id=$1', [shop])
+  const hour = (await one("select extract(hour from now() at time zone 'Europe/Paris')::int as h")).h
+  if (hour < 23) assert.equal((await one("select fidelia.fidelia_run_automations('https://exemple.test') as n")).n, 0)
+  await q('update fidelia.shops set automation_hour=0 where id=$1', [shop])
   const before = (await card(second)).count
+  const beforeFourth = (await card(fourth)).count
   const ran = (await one("select fidelia.fidelia_run_automations('https://exemple.test') as n")).n
-  assert.equal(ran, 1)
+  assert.equal(ran, 2)
   assert.equal((await card(second)).count, before + 2)
   assert.equal((await card(second)).wallet_message, 'Joyeux anniversaire !')
+  assert.equal((await card(fourth)).count, beforeFourth + 2)
+  assert.equal((await card(fourth)).wallet_message, null)
   assert.equal((await one("select fidelia.fidelia_run_automations('https://exemple.test') as n")).n, 0)
-  ok('Automatisation anniversaire : 2 tampons + notification Wallet, une seule fois')
+  assert.equal((await one("select count(*) as n from fidelia.campaigns where shop_id=$1 and segment like 'auto-%'", [shop])).n, 0)
+  ok('Relances : heure d’envoi respectée, bonus d’anniversaire même sans Wallet, aucune campagne vide')
 
   const sent = (await one("select fidelia.fidelia_wallet_broadcast($1,$2,$3,'all',30::smallint,'Test','Nouveautés cette semaine') as n", [randomUUID(), manager, shop])).n
   assert.equal(sent, 3)
@@ -117,9 +138,9 @@ try {
   ok('API caisse connectée : passage par code avec montant, rejouable sans doublon')
 
   const insights = (await one('select fidelia.fidelia_insights($1) as i', [shop])).i
-  assert.equal(insights.revenue30, 1500 + 2000 + 990)
+  assert.equal(insights.revenue, 1500 + 2000 + 990)
   assert.equal(insights.referralsConverted, 1)
-  ok('Indicateurs : chiffre d’affaires déclaré ' + insights.revenue30 / 100 + ' €, panier moyen, parrainages')
+  ok('Indicateurs : chiffre d’affaires déclaré ' + insights.revenue / 100 + ' €, panier moyen, parrainages')
 
   const other = (await one("select fidelia.create_fidelia_shop(p_actor=>$1,p_email=>'gerant.test@example.invalid',p_name=>'Snack Test',p_slug=>$2,p_zone=>'Europe/Paris',p_template=>'food') as id", [manager, 'snack-test-' + Date.now()])).id
   await q('insert into fidelia.partnerships(requester,target,accepted_at) values($1,$2,now())', [shop, other])

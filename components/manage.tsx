@@ -23,10 +23,10 @@ export function TemplateSelect({ onPick }: { onPick?: (id: string) => void }) {
 export function Manage({ view, dashboard, onRefresh, onLogin }: { view: string; dashboard?: Dashboard; onRefresh: () => void; onLogin: () => void }) {
   const [title, description] = headings[view]
   const shop = dashboard?.shop.id
-  return <><div className="page-heading"><div><h1>{title}<span>.</span></h1><p>{description}</p></div>{view === 'programme' && shop && <a className="btn primary" href={'/affiche/' + dashboard.shop.slug}><QrCode size={18} /> Affiche à imprimer</a>}</div>
+  return <><div className="page-heading"><div><h1>{title}<span>.</span></h1><p>{description}</p></div>{view === 'programme' && shop && <a className="btn primary" href={'/affiche/' + dashboard.shop.slug} onClick={() => { try { localStorage.setItem('fidelia-checklist-' + dashboard.shop.id + '-poster', 'on') } catch { /* stockage indisponible */ } }}><QrCode size={18} /> Affiche à imprimer</a>}</div>
     {view === 'admin' ? <Admin /> : !shop || !dashboard ? <section className="panel manage-panel"><Empty icon={Settings2} title="Ouvrir votre établissement" text="Connectez-vous pour accéder aux réglages de votre commerce." /><button className="btn primary" onClick={onLogin}>Se connecter <ArrowRight size={15} /></button></section> :
       view === 'programme' ? <Program dashboard={dashboard} onRefresh={onRefresh} /> : view === 'croissance' ? <Growth dashboard={dashboard} onRefresh={onRefresh} /> : view === 'quartier' ? <Partners shop={dashboard.shop} /> :
-      view === 'equipe' ? <Team shop={shop} /> : view === 'campagnes' ? <><Campaigns dashboard={dashboard} /><Automations dashboard={dashboard} /></> : <Billing shop={shop} />}
+      view === 'equipe' ? <Team shop={shop} me={dashboard.email} /> : view === 'campagnes' ? <><Campaigns dashboard={dashboard} /><Automations dashboard={dashboard} /></> : <Billing shop={shop} />}
   </>
 }
 function useManage(shop?: string) {
@@ -124,6 +124,7 @@ function Growth({ dashboard, onRefresh }: { dashboard: Dashboard; onRefresh: () 
     <section className="panel manage-panel"><div className="panel-heading"><div><h2>Moteurs d’adhésion</h2><p>Les clients reçoivent ces bonus automatiquement.</p></div><div className="feature-icon"><Rocket size={19} /></div></div>
       {api.status}<form className="stack" onSubmit={save} key={shop.id + shop.welcome_stamps + shop.review_url}>
         <div className="field-row"><label>Tampons offerts à l’inscription<input name="welcome" type="number" min={0} max={10} defaultValue={shop.welcome_stamps} /></label><label>Tampons au parrain<input name="referral" type="number" min={0} max={10} defaultValue={shop.referral_stamps} /></label></div>
+        <small className="muted">Le parrain reçoit ses tampons au premier achat du filleul. Ils restent acquis même si cet achat est corrigé ensuite ; le gérant peut les retirer par une correction sur la carte du parrain.</small>
         <label>Tampons offerts le jour de l’anniversaire<input name="birthday" type="number" min={0} max={10} defaultValue={shop.birthday_stamps} /></label>
         <div className="stack"><strong><Clock3 size={15} /> Heures bonus (heures creuses) <ProBadge dashboard={dashboard} /></strong><small className="muted">Un passage compte double ou triple sur ces créneaux. Idéal pour remplir le mardi après-midi.</small>
           {hours.map((rule, index) => <div className="manage-item" key={index}><div className="stack"><div className="inline">{dayNames.map((label, day) => <label key={label}><input type="checkbox" checked={rule.days.includes(day + 1)} onChange={event => update(index, { days: event.target.checked ? [...rule.days, day + 1].sort() : rule.days.filter(value => value !== day + 1) })} /> {label}</label>)}</div>
@@ -168,10 +169,11 @@ function Partners({ shop }: { shop: Shop }) {
 
 type Member = { user_id: string; email: string; role: string; paper: boolean; marketing: boolean }
 type Invite = { id: string; email: string; role: string }
-function Team({ shop }: { shop: string }) {
+function Team({ shop, me }: { shop: string; me: string }) {
   const api = useManage(shop)
   const [members, setMembers] = useState<Member[]>([])
   const [invites, setInvites] = useState<Invite[]>([])
+  const [role, setRole] = useState('seller')
   const update = useCallback(async () => { const data = await api.call('team'); setMembers(data.members); setInvites(data.invites) }, [api.call])
   useEffect(() => { void update().catch(cause => api.setFeedback({ error: true, text: message(cause) })) }, [update, api.setFeedback])
   function invite(event: FormEvent<HTMLFormElement>) {
@@ -181,9 +183,10 @@ function Team({ shop }: { shop: string }) {
     void api.run(async () => { const result = await api.call('team-invite', data); api.report(result.sent ? 'Invitation envoyée.' : 'Invitation créée. Transmettez le lien de connexion à cette personne.'); form.reset(); await update() })
   }
   return <div className="manage-grid"><section className="panel manage-panel"><div className="panel-heading"><div><h2>Les accès</h2><p>Équipe actuelle et invitations.</p></div><div className="feature-icon"><UsersRound size={19} /></div></div>
-    <div className="manage-list">{members.map(member => <div className="manage-item" key={member.user_id}><div><strong>{member.email}</strong><small>{member.role === 'manager' ? 'Gérant' : 'Vendeur'}</small></div>{member.role === 'seller' && <><div className="inline"><label><input type="checkbox" checked={member.paper} disabled={api.busy} onChange={event => { const paper = event.currentTarget.checked; void api.run(async () => { await api.call('team-edit', { user: member.user_id, paper, marketing: member.marketing }); await update() }) }} /> Reprise papier</label><label><input type="checkbox" checked={member.marketing} disabled={api.busy} onChange={event => { const marketing = event.currentTarget.checked; void api.run(async () => { await api.call('team-edit', { user: member.user_id, paper: member.paper, marketing }); await update() }) }} /> Campagnes</label></div><button className="btn outline" disabled={api.busy} onClick={() => void api.run(async () => { await api.call('team-revoke', { user: member.user_id }); await update() })}>Retirer</button></>}</div>)}
-      {invites.map(invite => <div className="manage-item" key={invite.id}><div><strong>{invite.email}</strong><small>Invitation en attente</small></div><button className="btn outline" disabled={api.busy} onClick={() => void api.run(async () => { await api.call('team-revoke', { user: invite.id, pending: true }); await update() })}>Révoquer</button></div>)}</div>
-  </section><section className="panel manage-panel"><div className="panel-heading"><h2>Inviter un vendeur</h2><div className="feature-icon"><UserPlus size={19} /></div></div>{api.status}<form className="stack" onSubmit={invite}><label>Adresse e-mail<input required name="email" type="email" /></label><label className="check"><input name="paper" type="checkbox" /> Autoriser la reprise des cartons papier</label><label className="check"><input name="marketing" type="checkbox" /> Autoriser l’envoi de campagnes</label><button className="btn primary" disabled={api.busy}>Créer l’invitation <ArrowRight size={16} /></button></form></section></div>
+    <div className="manage-list">{members.map(member => <div className="manage-item" key={member.user_id}><div><strong>{member.email}</strong><small>{member.role === 'manager' ? 'Gérant' : 'Vendeur'}</small></div>{member.role === 'seller' && <><div className="inline"><label><input type="checkbox" checked={member.paper} disabled={api.busy} onChange={event => { const paper = event.currentTarget.checked; void api.run(async () => { await api.call('team-edit', { user: member.user_id, paper, marketing: member.marketing }); await update() }) }} /> Reprise papier</label><label><input type="checkbox" checked={member.marketing} disabled={api.busy} onChange={event => { const marketing = event.currentTarget.checked; void api.run(async () => { await api.call('team-edit', { user: member.user_id, paper: member.paper, marketing }); await update() }) }} /> Campagnes</label></div></>}{member.email !== me && <button className="btn outline" disabled={api.busy} onClick={() => { if (window.confirm('Retirer ' + member.email + ' de l’équipe ?')) void api.run(async () => { await api.call('team-revoke', { user: member.user_id }); await update() }) }}>Retirer</button>}{member.email === me && <span className="pill">Vous</span>}</div>)}
+      {invites.map(invite => <div className="manage-item" key={invite.id}><div><strong>{invite.email}</strong><small>Invitation en attente · {invite.role === 'manager' ? 'Gérant' : 'Vendeur'}</small></div><button className="btn outline" disabled={api.busy} onClick={() => void api.run(async () => { await api.call('team-revoke', { user: invite.id, pending: true }); await update() })}>Révoquer</button></div>)}</div>
+  </section><section className="panel manage-panel"><div className="panel-heading"><h2>Inviter un membre de l’équipe</h2><div className="feature-icon"><UserPlus size={19} /></div></div>{api.status}<form className="stack" onSubmit={invite}><label>Adresse e-mail<input required name="email" type="email" /></label><label>Rôle<select name="role" defaultValue="seller" onChange={event => setRole(event.target.value)}><option value="seller">Vendeur · caisse uniquement</option><option value="manager">Gérant · tous les réglages</option></select></label>
+    {role === 'seller' ? <><label className="check"><input name="paper" type="checkbox" /> Autoriser la reprise des cartons papier</label><label className="check"><input name="marketing" type="checkbox" /> Autoriser l’envoi de campagnes</label></> : <p className="muted">Pour transmettre l’établissement, invitez le nouveau gérant puis quittez l’établissement depuis « Mon établissement ».</p>}<button className="btn primary" disabled={api.busy}>Créer l’invitation <ArrowRight size={16} /></button></form></section></div>
 }
 
 const segments: Record<string, string> = { all: 'Tous les porteurs de carte', near: 'À un passage du cadeau', reward: 'Cadeau disponible', absent: 'Habitués absents' }
@@ -196,6 +199,7 @@ function Campaigns({ dashboard }: { dashboard: Dashboard }) {
   const [channel, setChannel] = useState('wallet')
   const [segment, setSegment] = useState('all')
   const [text, setText] = useState('')
+  const [goal, setGoal] = useState('')
   const [quote, setQuote] = useState<Quote>()
   const [overview, setOverview] = useState<CampaignList>()
   const confirmation = useRef<{ key: string; input: Record<string, unknown> } | null>(null)
@@ -211,15 +215,14 @@ function Campaigns({ dashboard }: { dashboard: Dashboard }) {
       setQuote(response)
     })
   }
-  function draft(form: HTMLFormElement | null) {
-    const goal = window.prompt('Quel est l’objectif de ce message ? (ex. remplir le mardi, nouveau produit, fêtes de fin d’année)')
-    if (!goal || !form) return
+  function draft() {
+    if (goal.trim().length < 3) { api.setFeedback({ error: true, text: 'Décrivez l’objectif du message pour l’assistant.' }); return }
     void api.run(async () => { setText((await api.call('ai-draft', { goal, channel, audience: segments[segment] })).text); setQuote(undefined) })
   }
   function send() {
     const saved = confirmation.current
     if (!saved) return
-    void api.run(async () => { const reply = await api.call('campaign-send', { ...saved.input, key: saved.key }); setQuote(undefined); confirmation.current = null; api.report(channel === 'wallet' ? (reply.count ?? 0) + ' carte(s) Wallet mises à jour : la notification part dans les minutes qui suivent.' : 'Campagne placée dans la file d’envoi.'); await refresh() })
+    void api.run(async () => { const reply = await api.call('campaign-send', { ...saved.input, key: saved.key }); setQuote(undefined); confirmation.current = null; api.report(channel === 'wallet' ? (reply.count ?? 0) + ' carte(s) installée(s) dans un Wallet : la notification part dans les minutes qui suivent.' : 'Campagne placée dans la file d’envoi.'); await refresh() })
   }
   return <div className="manage-grid"><section className="panel manage-panel"><div className="panel-heading"><div><h2>Préparer un message</h2><p>{overview ? overview.credits + ' crédits SMS disponibles' : 'Choisissez votre canal et votre audience'}</p></div><div className="feature-icon"><Mail size={19} /></div></div>
   {api.status}<form className="stack" onSubmit={preview} onChange={() => setQuote(undefined)}>
@@ -229,9 +232,9 @@ function Campaigns({ dashboard }: { dashboard: Dashboard }) {
     {segment === 'absent' && <label>Sans visite depuis au moins (jours)<input name="days" type="number" min={1} max={365} defaultValue={45} required /></label>}
     <label>{channel === 'email' ? 'Objet de l’e-mail' : 'Titre interne'}<input name="subject" minLength={2} maxLength={100} required /></label>
     <label>Message<textarea value={text} onChange={event => setText(event.target.value)} rows={4} minLength={3} maxLength={channel === 'wallet' ? 300 : 1600} required /></label>
-    <button type="button" className="btn outline" disabled={api.busy} onClick={event => draft(event.currentTarget.form)}><Sparkles size={16} /> Rédiger avec l’assistant IA</button><ProBadge dashboard={dashboard} />
+    <details><summary><Sparkles size={14} /> Rédiger avec l’assistant IA <ProBadge dashboard={dashboard} /></summary><div className="stack detail-form"><label>Objectif du message<input value={goal} onChange={event => setGoal(event.target.value)} maxLength={400} placeholder="Ex. remplir le mardi après-midi, nouveau menu, fêtes de fin d’année" /></label><button type="button" className="btn outline" disabled={api.busy} onClick={draft}><Sparkles size={16} /> Proposer un message</button></div></details>
     <button className="btn primary" disabled={api.busy}>Calculer et prévisualiser <ArrowRight size={16} /></button></form>
-  {quote && <div className="campaign-preview stack"><h3>{quote.count} destinataire{quote.count !== 1 ? 's' : ''} éligible{quote.count !== 1 ? 's' : ''}</h3><p className="campaign-sample">{quote.sample}</p>{channel === 'sms' && <><strong>Total estimé • {quote.credits} crédits</strong>{Object.entries(quote.zones).map(([prefix, zone]) => <small key={prefix}>{prefix} · {zone.people} destinataires · {zone.segments} segments · {zone.credits} crédits</small>)}{quote.skipped > 0 && <small>{quote.skipped} numéro(s) absents ou hors zones couvertes</small>}</>}<button className="btn primary" onClick={send} disabled={api.busy || !quote.count || !available}>Confirmer l’envoi</button>{!available && <p className="muted">Le prestataire de ce canal doit être configuré.</p>}</div>}
+  {quote && <div className="campaign-preview stack"><h3>{quote.count} destinataire{quote.count !== 1 ? 's' : ''} éligible{quote.count !== 1 ? 's' : ''}</h3>{channel === 'wallet' && <small className="muted">Seules les cartes ajoutées à Apple Wallet ou Google Wallet sont comptées.</small>}{channel === 'email' && <small className="muted">Seules les adresses confirmées par le client sont comptées.</small>}<p className="campaign-sample">{quote.sample}</p>{channel === 'sms' && <><strong>Total estimé • {quote.credits} crédits</strong>{Object.entries(quote.zones).map(([prefix, zone]) => <small key={prefix}>{prefix} · {zone.people} destinataires · {zone.segments} segments · {zone.credits} crédits</small>)}{quote.skipped > 0 && <small>{quote.skipped} numéro(s) absents ou hors zones couvertes</small>}</>}<button className="btn primary" onClick={send} disabled={api.busy || !quote.count || !available}>Confirmer l’envoi</button>{!available && <p className="muted">Le prestataire de ce canal doit être configuré.</p>}</div>}
   </section><section className="panel manage-panel"><div className="panel-heading"><h2>Historique des campagnes</h2><button className="text-btn" onClick={() => void api.run(refresh)}>Actualiser</button></div>{overview?.campaigns.length ? overview.campaigns.map(campaign => { const cohort = overview.returns.find(row => row.campaign_id === campaign.id); return <div className="manage-item" key={campaign.id}><div><strong>{campaign.subject}</strong><small>{channels[campaign.channel] ?? campaign.channel} · {campaign.segment.startsWith('auto-') ? 'automatique · ' : ''}{new Date(campaign.created_at).toLocaleDateString('fr-FR')}</small><small>{overview.breakdown.filter(row => row.campaign_id === campaign.id).map(row => row.total + ' ' + statuses[row.state]).join(' · ')}</small>{cohort && <small>Retour à 30 jours · {cohort.returned}/{cohort.eligible}</small>}</div></div> }) : <Empty icon={Mail} title="Aucune campagne envoyée" text="Vous retrouverez ici le suivi de vos envois." />}</section></div>
 }
 
@@ -245,7 +248,8 @@ function Automations({ dashboard }: { dashboard: Dashboard }) {
   const api = useManage(dashboard.shop.id)
   const [list, setList] = useState<Automation[]>([])
   const [runs, setRuns] = useState<{ kind: string; total: number }[]>([])
-  const load = useCallback(async (action = 'automations', data?: Record<string, unknown>) => { const reply = await api.call(action, data); setList(reply.automations); setRuns(reply.runs) }, [api.call])
+  const [hour, setHour] = useState(10)
+  const load = useCallback(async (action = 'automations', data?: Record<string, unknown>) => { const reply = await api.call(action, data); setList(reply.automations); setRuns(reply.runs); setHour(reply.hour) }, [api.call])
   useEffect(() => { void load().catch(cause => api.setFeedback({ error: true, text: message(cause) })) }, [load, api.setFeedback])
   function save(kind: string, event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -253,6 +257,7 @@ function Automations({ dashboard }: { dashboard: Dashboard }) {
     void api.run(async () => { await load('automation-save', { kind, enabled: data.enabled === 'on', channel: data.channel, days: Number(data.days ?? 30), message: data.message }); api.report('Relance enregistrée.') })
   }
   return <section className="panel manage-panel stack" style={{ marginTop: 20 }}><div className="panel-heading"><div><h2>Relances automatiques</h2><p>Activez-les une fois : Fidélia s’en occupe chaque jour, sans doublon et en respectant les désinscriptions.</p></div><div className="feature-icon"><Rocket size={19} /></div></div><ProBadge dashboard={dashboard} />
+    <label className="field">Heure d’envoi des relances (fuseau du commerce)<select value={hour} disabled={api.busy} onChange={event => { const value = Number(event.target.value); void api.run(async () => { await load('automation-hour', { hour: value }); api.report('Les relances partiront chaque jour à partir de ' + value + ' h.') }) }}>{Array.from({ length: 16 }, (_, index) => index + 6).map(value => <option key={value} value={value}>{value} h</option>)}</select></label>
     {api.status}<div className="manage-grid">{Object.entries(automationText).map(([kind, info]) => { const current = list.find(item => item.kind === kind); const Icon = info.icon; return <form key={kind + JSON.stringify(current)} className="stack campaign-preview" onSubmit={event => save(kind, event)}>
       <strong><Icon size={16} /> {info.title}</strong><small className="muted">{info.help} · {runs.find(item => item.kind === kind)?.total ?? 0} envoi(s) sur 30 jours</small>
       <label className="check"><input type="checkbox" name="enabled" defaultChecked={current?.enabled} /> Activer</label>
@@ -273,7 +278,7 @@ function Billing({ shop }: { shop: string }) {
   const plans = [
     { id: 'gratuit', title: 'Gratuit', price: '0 €', text: 'Jusqu’à ' + (data?.config.free_members ?? 50) + ' membres, caisse, Wallet, parrainage et bonus de bienvenue.' },
     { id: 'essentiel', title: 'Essentiel', price: '30 € HT / an', text: 'Membres illimités, notifications Wallet, campagnes e-mail et SMS.' },
-    { id: 'pro', title: 'Pro', price: 'sur devis', text: 'Relances automatiques, assistant IA, heures bonus, caisse connectée et multi-établissements.' },
+    { id: 'pro', title: 'Pro', price: data?.pro ? 'tarif affiché au paiement' : 'bientôt disponible', text: 'Relances automatiques, assistant IA, heures bonus, caisse connectée et multi-établissements.' },
   ]
   return <><div>{api.status}</div><div className="manage-grid"><section className="panel manage-panel stack"><div className="panel-heading"><h2>Votre formule</h2><div className="feature-icon"><CreditCard size={19} /></div></div>
     {plans.map(plan => <div className="manage-item" key={plan.id}><div><strong>{plan.title} · {plan.price}</strong><small>{plan.text}</small></div>{data?.plan.name === plan.id ? <span className="pill available">Actuelle</span> : plan.id !== 'gratuit' && !subscribed && (plan.id === 'essentiel' ? data?.enabled : data?.pro) ? <button className="btn primary" disabled={api.busy} onClick={() => redirect('billing-checkout', plan.id)}>Choisir</button> : null}</div>)}

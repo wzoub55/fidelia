@@ -2,7 +2,8 @@ import 'server-only'
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { origin, row, rows, rpc, rpcValue } from './db'
-import { sendEmail } from './mailer'
+import { mailEnabled, sendEmail } from './mailer'
+import { emails } from './emails'
 import { parseSmsRates, smsSegments } from './sms'
 
 const campaignSchema = z.object({
@@ -13,7 +14,7 @@ const campaignSchema = z.object({
 export function smsEnabled() {
   return Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_MESSAGING_SERVICE_SID && parseSmsRates(process.env.SMS_RATES ?? '').length)
 }
-const emailable = () => Boolean(process.env.RESEND_API_KEY && process.env.MAIL_FROM)
+const emailable = mailEnabled
 const withdraw = (id: string) => origin() + '/retrait/' + id
 
 export async function campaignAction(actor: string, shop: string, body: Record<string, unknown> & { action: string }) {
@@ -99,7 +100,7 @@ export async function runCampaignJobs() {
   return Promise.all(work.map(async delivery => {
     const [card, campaign, allowed] = await Promise.all([
       row<{ email: string; phone: string }>('select email,phone from fidelia.cards where id=$1 and shop_id=$2', [delivery.card_id, delivery.shop_id]),
-      row<{ subject: string }>('select subject from fidelia.campaigns where id=$1 and shop_id=$2', [delivery.campaign_id, delivery.shop_id]),
+      row<{ subject: string; name: string; color: string }>('select k.subject,s.name,s.color from fidelia.campaigns k join fidelia.shops s on s.id=k.shop_id where k.id=$1 and k.shop_id=$2', [delivery.campaign_id, delivery.shop_id]),
       rpcValue<boolean>('fidelia_delivery_allowed', { p_id: delivery.id }),
     ])
     if (!allowed || !card || !campaign) {
@@ -111,7 +112,10 @@ export async function runCampaignJobs() {
     if (delivery.channel === 'sms') await sendSms(card.phone, delivery, body)
     else {
       try {
-        const id = await sendEmail(card.email, campaign.subject, body, 'campaign-' + delivery.id, withdraw(delivery.id))
+        // Le lien de retrait figure dans le pied de l’e-mail et dans l’en-tête de désinscription en un clic.
+        const text = body.replace(/\n\nRetrait : \S+\s*$/, '')
+        const mail = emails.campaign({ id: delivery.shop_id, name: campaign.name, color: campaign.color }, campaign.subject, text, withdraw(delivery.id))
+        const id = await sendEmail(card.email, mail, 'campaign-' + delivery.id, origin() + '/api/membre/retrait/' + delivery.id)
         await deliveryStatus(delivery.id, id, 'accepted')
       } catch { await deliveryStatus(delivery.id, null, 'uncertain', { retry: true }) }
     }

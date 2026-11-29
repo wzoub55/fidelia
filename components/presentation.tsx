@@ -15,7 +15,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 export function ActivityRows({ rows, zone, details }: { rows: Movement[]; zone?: string; details?: boolean }) {
   if (!rows.length) return <Empty icon={History} title="Aucun mouvement pour le moment" text="Les passages et les cadeaux confirmés apparaîtront ici." />
   const formatter = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: zone })
-  return <div className="activity-rows">{rows.map(row => <div className="activity-row" key={row.id}><span className="avatar" data-color={row.kind === 'reward' ? 'peach' : 'purple'}>{row.kind === 'reward' ? <Gift size={17} /> : details ? <Stamp size={16} /> : initials(row.card.first_name, row.card.last_name)}</span><span><strong>{details ? movementLabels[row.kind] : row.card.first_name + ' ' + row.card.last_name}</strong><small>{[details ? row.actor_label : movementLabels[row.kind], row.reason, formatter.format(new Date(row.occurred_at))].filter(Boolean).join(' · ')}</small></span><span className="pill">{row.before_count} → {row.after_count}</span></div>)}</div>
+  return <div className="activity-rows">{rows.map(row => <div className="activity-row" key={row.id}><span className="avatar" data-color={row.kind === 'reward' ? 'peach' : 'purple'}>{row.kind === 'reward' ? <Gift size={17} /> : details ? <Stamp size={16} /> : initials(row.card.first_name, row.card.last_name)}</span><span><strong>{details ? movementLabels[row.kind] : row.card.first_name + ' ' + row.card.last_name}</strong><small>{[details ? row.actor_label : movementLabels[row.kind], row.reason, row.spend_cents ? euros(row.spend_cents) : null, formatter.format(new Date(row.occurred_at))].filter(Boolean).join(' · ')}</small></span><span className="pill">{row.before_count} → {row.after_count}</span></div>)}</div>
 }
 export function Counter({ data, scan, find, clients, activity }: { data?: Dashboard; scan: () => void; find: (query: string) => void; clients: () => void; activity: () => void }) {
   const metrics = data?.metrics
@@ -38,14 +38,17 @@ export function Counter({ data, scan, find, clients, activity }: { data?: Dashbo
     </div>
   </>
 }
-export function Insights({ data }: { data?: InsightsData }) {
+const periods = [[7, '7 jours'], [30, '30 jours'], [90, '90 jours'], [365, '12 mois']] as const
+export function Insights({ data, onPeriod, busy }: { data?: InsightsData; onPeriod?: (days: number) => void; busy?: boolean }) {
   if (!data) return null
+  const label = (periods.find(([days]) => days === data.days)?.[1] ?? data.days + ' jours').toLowerCase()
   const cards = [
-    { title: 'Chiffre d’affaires fidèle · 30 j', value: euros(data.revenue30), note: data.withAmount30 + ' passage(s) avec montant sur ' + data.visits30 },
-    { title: 'Panier moyen', value: data.basket30 ? euros(data.basket30) : '—', note: 'Saisissez le montant en caisse pour l’activer' },
-    { title: 'Parrainages', value: data.referred, note: data.referralsConverted + ' filleul(s) déjà venu(s) acheter' },
-    { title: 'Anniversaires ce mois-ci', value: data.birthdaysMonth, note: data.members + ' membres actifs' },
+    { title: 'Chiffre d’affaires fidèle', value: euros(data.revenue), note: data.withAmount + ' passage(s) avec montant sur ' + data.visits },
+    { title: 'Panier moyen', value: data.basket ? euros(data.basket) : '—', note: data.basket ? 'Sur les passages avec montant' : 'Saisissez le montant en caisse pour l’activer' },
+    { title: 'Nouveaux membres', value: data.newMembers, note: data.members + ' membres actifs · ' + data.inWallet + ' dans un Wallet' },
+    { title: 'Parrainages', value: data.referred, note: data.referralsConverted + ' filleul(s) venu(s) acheter · ' + data.birthdaysMonth + ' anniversaire(s) ce mois-ci' },
   ]
-  return <><div className="stats-grid secondary">{cards.map(item => <div className="panel stat" key={item.title}><div className="stat-info"><strong>{item.value}</strong><h3>{item.title}</h3><p>{item.note}</p></div></div>)}</div>
-    {data.top.length > 0 && <section className="panel activity-card"><div className="panel-heading"><div><h2>Meilleurs clients · 90 jours</h2><p>À remercier en priorité</p></div></div><div className="activity-rows">{data.top.map(client => <div className="activity-row" key={client.first + client.last + client.visits}><span className="avatar">{initials(client.first, client.last)}</span><span><strong>{client.first} {client.last}</strong><small>{client.visits} passage(s)</small></span><span className="pill">{euros(client.spend)}</span></div>)}</div></section>}</>
+  return <><div className="section-heading"><div><h2>Performance</h2><p>Sur les {label} écoulés</p></div>{onPeriod && <div className="segmented" role="group" aria-label="Période">{periods.map(([days, name]) => <button key={days} type="button" disabled={busy} aria-pressed={data.days === days} className={data.days === days ? 'active' : ''} onClick={() => onPeriod(days)}>{name}</button>)}</div>}</div>
+    <div className="stats-grid quad">{cards.map(item => <div className="panel stat" key={item.title}><div className="stat-info"><strong>{item.value}</strong><h3>{item.title}</h3><p>{item.note}</p></div></div>)}</div>
+    {data.top.length > 0 && <section className="panel activity-card"><div className="panel-heading"><div><h2>Meilleurs clients</h2><p>À remercier en priorité · {label}</p></div></div><div className="activity-rows">{data.top.map(client => <div className="activity-row" key={client.first + client.last + client.visits}><span className="avatar">{initials(client.first, client.last)}</span><span><strong>{client.first} {client.last}</strong><small>{client.visits} passage(s)</small></span><span className="pill">{euros(client.spend)}</span></div>)}</div></section>}</>
 }

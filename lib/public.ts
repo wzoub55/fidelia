@@ -10,9 +10,13 @@ export type PublicShop = Shop & { program: Program }
 export type Partner = { name: string; slug: string; offer: string | null }
 export type WalletCard = Card & {
   archived_at: string | null; shop_id: string; scan_token: string; apple_token: string; wallet_tag: number; updated_at: string
-  wallet_message: string | null; wallet_message_at: string | null; shop: Shop; partners: Partner[]
+  wallet_message: string | null; wallet_message_at: string | null; wallet_added_at: string | null; email_verified_at: string | null; shop: Shop; partners: Partner[]
 }
-export const shopColumns = 's.id,s.name,s.slug,s.color,s.timezone,s.logo,s.booking_url,s.suspended,s.welcome_stamps,s.referral_stamps,s.birthday_stamps,s.happy_hours,s.review_url,s.latitude,s.longitude,s.partner_offer,s.category,s.is_demo'
+const shopFields = 's.id,s.name,s.slug,s.color,s.timezone,s.booking_url,s.suspended,s.welcome_stamps,s.referral_stamps,s.birthday_stamps,s.happy_hours,s.review_url,s.latitude,s.longitude,s.partner_offer,s.category,s.is_demo,s.automation_hour'
+/** Le logo (base64, jusqu’à 100 Ko) n’est pas recopié dans les réponses : on renvoie son adresse versionnée. */
+export const shopColumns = shopFields + ",case when s.logo is null then null else '/api/wallet/image/'||s.id||'/logo?v='||left(md5(s.logo),10) end as logo"
+const walletShopColumns = shopFields + ',s.logo'
+export const memberCookieOptions = (request: { nextUrl: { hostname: string } }) => ({ httpOnly: true, sameSite: 'lax' as const, secure: !['localhost', '127.0.0.1'].includes(request.nextUrl.hostname), path: '/', maxAge: 180 * 86400 })
 export async function publicShop(slug: string) {
   if (!configured() || !/^[a-z0-9-]{2,80}$/.test(slug)) return null
   return await row<PublicShop>('select ' + shopColumns + ',to_jsonb(p) as program from fidelia.shops s join fidelia.programs p on p.shop_id=s.id and p.id=s.current_program where s.slug=$1 and not s.suspended', [slug]) ?? null
@@ -45,8 +49,8 @@ export async function cardAuth(id: string) {
 export async function walletCard(id: string) {
   if (!configured() || !/^[0-9a-f-]{36}$/i.test(id)) return null
   const card = await row<WalletCard>(`select c.id,c.first_name,c.last_name,c.email,c.phone,c.code,c.count,c.version,c.paper_used,c.created_at,
-      c.birth_month,c.birth_day,c.referral_code,c.shop_id,c.scan_token,c.apple_token,c.wallet_tag,c.updated_at,c.archived_at,c.wallet_message,c.wallet_message_at,
-      to_jsonb(p) as program,(select to_jsonb(x) from (select ${shopColumns} from fidelia.shops s where s.id=c.shop_id) x) as shop
+      c.birth_month,c.birth_day,c.referral_code,c.shop_id,c.scan_token,c.apple_token,c.wallet_tag,c.updated_at,c.archived_at,c.wallet_message,c.wallet_message_at,c.wallet_added_at,c.email_verified_at,
+      to_jsonb(p) as program,(select to_jsonb(x) from (select ${walletShopColumns} from fidelia.shops s where s.id=c.shop_id) x) as shop
     from fidelia.cards c join fidelia.programs p on p.shop_id=c.shop_id and p.id=c.program_id where c.id=$1`, [id])
   if (!card) return null
   card.partners = await partners(card.shop_id)

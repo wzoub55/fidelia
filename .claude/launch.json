@@ -1,6 +1,6 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "fidelia", "runtimeExecutable": "npm.cmd", "runtimeArgs": ["run", "dev"], "port": 3000 }
+    { "name": "fidelia", "runtimeExecutable": "npm.cmd", "runtimeArgs": ["run", "dev", "--", "-p", "3002"], "port": 3002, "autoPort": false }
   ]
 }

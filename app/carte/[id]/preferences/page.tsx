@@ -1,11 +1,11 @@
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { PublicLayout } from '@/components/public-layout'
 import { cardAuth, walletCard } from '@/lib/public'
 import { row, rows } from '@/lib/db'
 export const dynamic = 'force-dynamic'
 export default async function Preferences({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  if (!(await cardAuth(id))) notFound()
+  if (!(await cardAuth(id))) redirect('/carte/' + id)
   const card = await walletCard(id)
   if (!card || card.archived_at) notFound()
   const [consent, walletOff] = await Promise.all([

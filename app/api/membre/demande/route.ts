@@ -2,10 +2,17 @@ import { NextRequest, NextResponse } from 'next/server'
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { origin, rpcValue } from '@/lib/db'
-import { hash, publicShop } from '@/lib/public'
+import { hash, memberCookie, memberCookieOptions, publicShop, rule, signMember } from '@/lib/public'
 import { sendEmail } from '@/lib/mailer'
+import { emails } from '@/lib/emails'
 
 const optional = (value: FormDataEntryValue | null) => typeof value === 'string' ? value.trim() : ''
+/** Lien e-mail à usage unique (20 min) : il vérifie l’adresse et ouvre la carte sur n’importe quel appareil. */
+async function memberLink(shop: string, email: string) {
+  const token = randomBytes(32).toString('base64url')
+  const sent = await rpcValue<boolean>('fidelia_member_request', { p_shop: shop, p_email: email, p_hash: hash(token), p_enrollment: null })
+  return sent ? { link: origin() + '/carte/verification?token=' + token, key: 'member-' + hash(token) } : null
+}
 export async function POST(request: NextRequest) {
   const form = await request.formData().catch(() => null)
   const slug = z.string().regex(/^[a-z0-9-]{2,80}$/).safeParse(form?.get('slug'))
@@ -28,17 +35,25 @@ export async function POST(request: NextRequest) {
   try {
     const shop = await publicShop(slug.data)
     if (!shop) return new NextResponse('Établissement introuvable', { status: 404 })
-    const mail = Boolean(process.env.RESEND_API_KEY && process.env.MAIL_FROM)
-    if (!process.env.MEMBER_SIGNING_SECRET || (!mail && process.env.NODE_ENV === 'production')) return redirect(back + 'error=service')
-    const token = randomBytes(32).toString('base64url')
-    const sent = await rpcValue<boolean>('fidelia_member_request', { p_shop: shop.id, p_email: address.data, p_hash: hash(token), p_enrollment: enrollment?.data ?? null })
-    if (sent) {
-      const link = origin() + '/carte/verification?token=' + token
-      if (!mail) console.info('[Fidélia] Lien de carte pour ' + address.data + ' : ' + link)
-      else try {
-        await sendEmail(address.data, 'Votre carte · ' + shop.name, 'Ouvrez ce lien dans les 20 minutes pour accéder à votre carte.\n\n' + link, 'member-' + hash(token))
-      } catch { /* Do not reveal whether this email already owns a card. */ }
+    if (!process.env.MEMBER_SIGNING_SECRET) return redirect(back + 'error=service')
+    const brand = { id: shop.id, name: shop.name, color: shop.color }
+    if (enrollment?.data) {
+      // Carte immédiate : le client l’ajoute à son Wallet devant le comptoir. L’e-mail confirme l’adresse ensuite.
+      const id = await rpcValue<string>('fidelia_enroll', { p_shop: shop.id, p_email: address.data, p_enrollment: enrollment.data })
+      if (id) {
+        const link = await memberLink(shop.id, address.data)
+        if (link) await sendEmail(address.data, emails.welcome(brand, enrollment.data.first, rule(shop.program), link.link, shop.welcome_stamps), link.key).catch(error => console.error(error))
+        const response = redirect('/carte/' + id + '?bienvenue=1')
+        response.cookies.set(memberCookie(id), await signMember(id, 'card', '180d'), memberCookieOptions(request))
+        return response
+      }
     }
+    // Adresse déjà inscrite ou récupération : on n’indique jamais si une carte existe.
+    const link = await memberLink(shop.id, address.data)
+    if (link) await sendEmail(address.data, emails.recovery(brand, link.link), link.key).catch(error => console.error(error))
     return redirect('/carte/e-mail')
-  } catch { return redirect(back + 'error=service') }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Inscriptions temporairement')) return redirect(back + 'error=busy')
+    return redirect(back + 'error=service')
+  }
 }

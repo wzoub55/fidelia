@@ -1,11 +1,11 @@
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { PublicLayout } from '@/components/public-layout'
 import { cardAuth, walletCard } from '@/lib/public'
 export const dynamic = 'force-dynamic'
 
 export default async function DataRights({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ etat?: string }> }) {
   const { id } = await params
-  if (!(await cardAuth(id))) notFound()
+  if (!(await cardAuth(id))) redirect('/carte/' + id)
   const card = await walletCard(id)
   if (!card || card.archived_at) notFound()
   const status = (await searchParams).etat

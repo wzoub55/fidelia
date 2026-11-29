@@ -16,5 +16,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!program || !Number.isInteger(count) || count < 0 || count > program.threshold) return new Response(null, { status: 404 })
     png = await stampArt(brand.color, count, program.threshold)
   }
-  return new Response(Uint8Array.from(png), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=300' } })
+  return new Response(Uint8Array.from(png), { headers: { 'Content-Type': 'image/png', 'Cache-Control': request.nextUrl.searchParams.has('v') ? 'public, max-age=31536000, immutable' : 'public, max-age=300' } })
 }

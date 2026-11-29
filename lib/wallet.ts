@@ -68,7 +68,8 @@ export async function applePass(card: WalletCard) {
   pass.secondaryFields.push({ key: 'count', label: 'PASSAGES PAYÉS', value: card.count + '/' + card.program.threshold, changeMessage: 'Passages payés : %@' }, { key: 'first', label: 'MEMBRE', value: card.first_name })
   pass.auxiliaryFields.push({ key: 'reward', label: card.count === card.program.threshold ? 'CADEAU DISPONIBLE' : 'CADEAU', value: card.program.reward })
   // Un changement de valeur du champ « news » déclenche une notification sur l’écran verrouillé (gratuit).
-  if (card.wallet_message) pass.backFields.push({ key: 'news', label: 'Message de ' + card.shop.name, value: card.wallet_message, changeMessage: '%@' })
+  // Le champ existe dès l’ajout : Apple ne notifie qu’un changement de valeur, pas l’apparition d’un champ.
+  pass.backFields.push({ key: 'news', label: 'Message de ' + card.shop.name, value: card.wallet_message ?? 'Bienvenue ! Les nouvelles de ' + card.shop.name + ' s’afficheront ici.', changeMessage: '%@' })
   pass.backFields.push({ key: 'progress', label: 'Progression et récompense', value: progressText(card) + ' · ' + card.program.reward }, { key: 'purchase', label: 'Achat éligible', value: card.program.purchase })
   if (card.shop.referral_stamps > 0) pass.backFields.push({ key: 'referral', label: 'Parrainez un proche', value: 'Vous gagnez ' + card.shop.referral_stamps + ' tampon(s) à son premier achat : ' + referralLink(card) })
   if (card.shop.review_url) pass.backFields.push({ key: 'review', label: 'Votre avis compte', value: card.shop.review_url })

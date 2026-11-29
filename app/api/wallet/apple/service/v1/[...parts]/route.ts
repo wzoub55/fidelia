@@ -41,6 +41,7 @@ async function handle(request: NextRequest, { params }: Context) {
       if (typeof value !== 'string' || !/^[a-z0-9]{16,250}$/i.test(value)) return empty(400)
       const prior = await row('select 1 from fidelia.wallet_registrations where device_id=$1 and card_id=$2', [device, card.id])
       await rows('insert into fidelia.wallet_registrations(device_id,card_id,shop_id,push_token) values($1,$2,$3,$4) on conflict(device_id,card_id) do update set push_token=excluded.push_token', [device, card.id, card.shop_id, value])
+      await rows('update fidelia.cards set wallet_added_at=coalesce(wallet_added_at,now()) where id=$1', [card.id])
       return empty(prior ? 200 : 201)
     }
     return empty(405)

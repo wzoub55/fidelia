@@ -38,9 +38,24 @@ npm.cmd run dev
 
 - `db:check` exécute toutes les migrations dans une transaction puis l’annule.
 - `db:migrate` applique les fichiers de `db/migrations/` non encore appliqués (table `fidelia.schema_migrations`).
-- `test:db` rejoue 19 scénarios métier sur la vraie base dans une transaction annulée : inscription, bonus, parrainage, double appui, concurrence, heures bonus, cadeau, automatisations, notifications Wallet, API caisse, cloisonnement et RGPD.
+- `test:db` rejoue 20 scénarios métier sur la vraie base dans une transaction annulée : inscription, bonus, parrainage, double appui, concurrence, heures bonus, cadeau, automatisations, notifications Wallet, API caisse, cloisonnement et RGPD.
 
 Sans Resend, en développement, les liens de connexion et de carte s’affichent dans la console du serveur. Les adresses listées dans `FIDELIA_ADMIN_EMAILS` deviennent administratrices de la plateforme à leur connexion.
+
+## Parcours, e-mails et notifications
+
+| Parcours | Fonctionnement |
+| --- | --- |
+| Inscription client | Prénom + e-mail → carte créée immédiatement, accès conservé 180 jours sur l’appareil, un seul bouton Wallet selon le téléphone. Un e-mail de bienvenue (HTML aux couleurs du commerce) confirme l’adresse. Une adresse déjà inscrite reçoit un lien de récupération, sans rien révéler. |
+| Accès expiré | `/carte/<id>` redirige vers la récupération par e-mail au lieu d’une page introuvable. |
+| Offres e-mail | Double opt-in : seules les adresses confirmées reçoivent les campagnes et relances. Désinscription en un clic (`List-Unsubscribe-Post` vers `/api/membre/retrait/<id>`). |
+| Notifications Wallet | Seules les cartes réellement ajoutées à un Wallet sont ciblées. Le champ message existe dès l’installation, ce qui permet à l’iPhone de notifier dès le premier message. Le client peut les désactiver. |
+| Relances automatiques | Envoyées à partir de l’heure choisie par le commerce (10 h par défaut). Le bonus d’anniversaire est accordé même sans canal joignable. Aucune campagne vide n’est créée. |
+| Équipe | Invitation de vendeurs ou de gérants, retrait d’un membre, « Quitter l’établissement ». Un commerce garde toujours au moins un gérant (transfert : inviter puis quitter). |
+| Gérant | E-mails de service : demande et acceptation de partenariat, résumé hebdomadaire (lundi 9 h), fin d’abonnement proche, formule gratuite presque pleine. |
+| Démarrage | Liste « Bien démarrer » sur la caisse : logo, affiche, premier client, premier passage, moteur de croissance. |
+
+Sans Resend, en développement, tous les e-mails (texte) s’affichent dans la console du serveur.
 
 ## Sécurité des données
 
@@ -59,7 +74,7 @@ L’application se connecte avec un seul compte PostgreSQL. Le serveur vérifie 
 
 ## Exploitation
 
-- Le planificateur appelle `POST /api/jobs` chaque minute avec `Authorization: Bearer <JOBS_SECRET>`. La tâche lance les relances automatiques, met à jour les cartes Wallet, envoie les campagnes et purge les jetons expirés. `npm.cmd run jobs:once` lance un passage ponctuel.
+- Le planificateur appelle `POST /api/jobs` chaque minute avec `Authorization: Bearer <JOBS_SECRET>`. La tâche lance les relances automatiques, met à jour les cartes Wallet, envoie les campagnes et les notifications aux gérants, puis purge les jetons expirés. `npm.cmd run jobs:once` lance un passage ponctuel.
 - Notifications Wallet : une diffusion manuelle par 20 heures et par commerce. Google applique ses propres limites de notification.
 - La formule gratuite couvre `shops.free_members` cartes actives (50 par défaut). Les campagnes exigent un abonnement.
 - Commerces fictifs : `npm.cmd run seed:demo -- --apply-demo` (variables `FIDELIA_DEMO_*`).
