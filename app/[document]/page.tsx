@@ -18,10 +18,13 @@ export default async function LegalDocument({ params }: { params: Promise<{ docu
   if (!entry) notFound()
   const [title, filename] = entry
   const folder = process.env.RUDIA_APPROVED_LEGAL_DIR
-  const content = folder ? await readFile(join(folder, filename), 'utf8').catch(error => {
+  let content = folder ? await readFile(join(folder, filename), 'utf8').catch(error => {
     if (error.code === 'ENOENT') return ''
     throw error
   }) : ''
+  if (slug === 'confidentialite' && !content.trim()) {
+    content = await readFile(join(process.cwd(), 'docs', 'juridique', filename), 'utf8')
+  }
   const email = supportEmail()
   return <PublicLayout><section className="panel public-panel stack"><h1>{title}</h1>
     {slug === 'mentions-legales' && !content.trim() && <><h2>Éditeur</h2><p>Wael Zoubert, entrepreneur individuel, nom commercial YUKY.<br />200 rue de la Croix Nivert, 75015 Paris.<br />SIREN 989 976 352 · SIRET du siège 989 976 352 00017.</p><a href="https://annuaire-entreprises.data.gouv.fr/entreprise/989976352">Fiche de l’éditeur au registre</a></>}
@@ -29,5 +32,6 @@ export default async function LegalDocument({ params }: { params: Promise<{ docu
       line.startsWith('## ') ? <h2 key={index}>{line.slice(3)}</h2> : <p key={index}>{line}</p>
     ) : <p>Ce document est en cours de publication. Pour le demander, contactez l’assistance Rudia.</p>}
     {email && <a href={'mailto:' + email}>Contacter l’assistance</a>}
+    {slug === 'confidentialite' && <Link href="/suppression-compte">Demander la suppression de mon compte ou de ma carte</Link>}
     <Link href="/aide">Aide et contact</Link></section></PublicLayout>
 }

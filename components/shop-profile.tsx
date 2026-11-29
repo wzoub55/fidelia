@@ -1,5 +1,6 @@
 'use client'
 import type { FormEvent } from 'react'
+import Link from 'next/link'
 import type { Shop } from '@/lib/model'
 import { useManage } from './use-manage'
 
@@ -36,6 +37,7 @@ export function ShopProfile({ shop, onRefresh, onClosed }: { shop: Shop; onRefre
       </form>
     </section>
     <section className="panel manage-panel stack"><h2>Données et accès</h2>
+      <Link href="/suppression-compte">Demander la suppression de mon compte Rudia</Link>
       <a className="btn outline" href={'/api/export?shop=' + shop.id + '&type=clients'}>Exporter les clients (CSV)</a>
       <a className="btn outline" href={'/api/export?shop=' + shop.id + '&type=journal'}>Exporter le journal (CSV)</a>
       <details><summary>Fermer l’établissement</summary>

@@ -29,6 +29,7 @@ export function TimezoneSelect({ value = 'Europe/Paris' }: { value?: string }) {
 }
 
 export function StaffLogin({ onClose, onSignedIn }: { onClose: () => void; onSignedIn: () => Promise<void> }) {
+  const [mode, setMode] = useState<'password' | 'code' | 'setup'>('password')
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState('')
@@ -39,24 +40,30 @@ export function StaffLogin({ onClose, onSignedIn }: { onClose: () => void; onSig
     setBusy(true)
     setFeedback('')
     try {
-      if (!email) {
+      if (mode === 'password') {
+        await request('login-password', values)
+        await onSignedIn()
+      } else if (!email) {
         await request('login', values)
         setEmail(String(values.email).trim())
       } else {
-        await request('login-code', { email, code: values.code })
+        await request('login-code', { email, code: values.code, newPassword: mode === 'setup' ? values.newPassword : undefined })
         await onSignedIn()
       }
     } catch (error) { setFeedback(message(error)) }
     finally { setBusy(false) }
   }
   return <Modal title={email ? 'Saisir mon code' : 'Ouvrir mon espace'} onClose={onClose}>
-    <p className="muted">{email ? 'Saisissez le code à six chiffres envoyé à ' + email + '.' : 'Recevez un code de connexion sur votre adresse e-mail professionnelle.'}</p>
+    {(email || mode !== 'password') && <p className="muted">{email ? 'Saisissez le code à six chiffres envoyé à ' + email + '.' : mode === 'setup' ? 'Vérifiez votre adresse professionnelle par e-mail pour choisir votre mot de passe.' : 'Recevez un code de connexion sur votre adresse professionnelle.'}</p>}
     <form className="stack" onSubmit={event => void submit(event)}>
       {email
         ? <label>Code à six chiffres<input key="code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus /></label>
-        : <label>Adresse e-mail<input key="email" name="email" type="email" autoComplete="email" maxLength={254} required autoFocus /></label>}
+        : <label>Adresse e-mail professionnelle<input key="email" name="email" type="email" autoComplete="username" maxLength={254} required autoFocus /></label>}
+      {mode === 'password' && <label>Mot de passe<input name="password" type="password" autoComplete="current-password" maxLength={256} required /></label>}
+      {mode === 'setup' && email && <label>Nouveau mot de passe (15 caractères minimum)<input name="newPassword" type="password" autoComplete="new-password" minLength={15} maxLength={256} required /></label>}
       {feedback && <p role="alert" className="form-error">{feedback}</p>}
-      <button className="btn primary" disabled={busy}>{email ? 'Se connecter' : 'Recevoir un code'} <ArrowRight size={17} /></button>
+      <button className="btn primary" disabled={busy}>{email && mode === 'setup' ? 'Enregistrer et me connecter' : mode === 'password' || email ? 'Se connecter' : 'Recevoir un code'} <ArrowRight size={17} /></button>
+      {!email && (['password','code','setup'] as const).filter(option => option !== mode).map(option => <button key={option} type="button" className="text-btn" disabled={busy} onClick={() => { setMode(option); setFeedback('') }}>{option === 'password' ? 'Utiliser mon mot de passe' : option === 'code' ? 'Me connecter avec un code' : 'Créer ou réinitialiser mon mot de passe'}</button>)}
       {email && <button type="button" className="text-btn" disabled={busy} onClick={() => { setEmail(''); setFeedback('') }}>Changer d’adresse ou demander un nouveau code</button>}
     </form>
   </Modal>

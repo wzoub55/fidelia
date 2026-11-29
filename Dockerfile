@@ -14,6 +14,7 @@ WORKDIR /app
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
+COPY --from=build --chown=node:node /app/docs/juridique/confidentialite-fidelia.md ./docs/juridique/confidentialite-fidelia.md
 COPY --from=build --chown=node:node /app/scripts ./scripts
 COPY --from=build --chown=node:node /app/db ./db
 RUN install -d -o node -g node -m 700 /var/lib/rudia-maintenance

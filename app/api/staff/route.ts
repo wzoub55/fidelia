@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server'
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { asUser, cardSql, configured, inTransaction, movementSql, origin, row, rows, rpc, rpcValue } from '@/lib/db'
-import { consumeCode, currentUser, legacySessionCookie, requestLogin, sessionCookie, sessionOptions, sessionToken } from '@/lib/auth'
+import { consumeCode, currentUser, legacySessionCookie, loginWithPassword, requestLogin, sessionCookie, sessionOptions, sessionToken, setVerifiedPassword } from '@/lib/auth'
 import { features, markNoticesRead, notices } from '@/lib/features'
 import { loadCard, staffMemberAction } from '@/lib/staff-members'
 import { ok, fail } from '@/lib/staff-response'
@@ -63,10 +63,18 @@ export async function POST(request: NextRequest) {
       await requestLogin(email.parse(body.email))
       return ok({ sent: true })
     }
-    if (body.action === 'login-code') {
-      // Code à 6 chiffres saisi dans l’application : la session s’ouvre dans l’application elle-même.
-      const signed = await consumeCode(email.parse(body.email), z.string().regex(/^\d{6}$/).parse(String(body.code).replace(/\s/g, '')))
-      if (!signed) return fail('Connexion : code expiré. Demandez un nouveau code.', 422)
+    if (body.action === 'login-code' || body.action === 'login-password') {
+      const address = email.parse(body.email)
+      let signed
+      if (body.action === 'login-password') {
+        signed = await loginWithPassword(address, z.string().min(1).max(256).parse(body.password))
+        if (!signed) return fail('Adresse e-mail ou mot de passe incorrect.', 401)
+      } else {
+        const password = z.string().min(15).max(256).optional().parse(body.newPassword)
+        signed = await consumeCode(address, z.string().regex(/^\d{6}$/).parse(String(body.code).replace(/\s/g, '')))
+        if (signed && password) signed = await setVerifiedPassword(signed, password)
+        if (!signed) return fail('Connexion : demandez un nouveau code.', 422)
+      }
       const response = ok({ done: true })
       response.cookies.set(sessionCookie, await sessionToken(signed), sessionOptions(!['localhost', '127.0.0.1'].includes(request.nextUrl.hostname)))
       return response

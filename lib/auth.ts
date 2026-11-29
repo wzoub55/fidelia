@@ -6,6 +6,7 @@ import { origin, row, rows } from './db'
 import { sendEmail } from './mailer'
 import { emails } from './emails'
 import { hash } from './public'
+import { hashPassword, verifyPassword } from './staff-password'
 
 export const sessionCookie = 'rudia-session'
 export const legacySessionCookie = 'fidelia-session'
@@ -15,7 +16,7 @@ function key() {
   if (!secret || secret.length < 32) throw new Error('SESSION_SECRET manquant')
   return new TextEncoder().encode(secret)
 }
-export type StaffUser = { id: string; email: string }
+export type StaffUser = { id: string; email: string; session_version: number }
 
 /** Utilisateur de l’équipe connecté, vérifié en base à chaque requête. */
 export async function currentUser(): Promise<StaffUser | null> {
@@ -25,7 +26,7 @@ export async function currentUser(): Promise<StaffUser | null> {
   try {
     const { payload } = await jwtVerify(token, key(), { algorithms: ['HS256'] })
     if (payload.scope !== 'staff' || typeof payload.sub !== 'string') return null
-    return await row<StaffUser>('select id,email from fidelia.users where id=$1 and email_confirmed_at is not null', [payload.sub]) ?? null
+    return await row<StaffUser>('select id,email,session_version from fidelia.users where id=$1 and session_version=$2 and email_confirmed_at is not null', [payload.sub, payload.version ?? 0]) ?? null
   } catch { return null }
 }
 /**
@@ -41,7 +42,7 @@ export async function requestLogin(email: string) {
   await sendEmail(email, emails.staffLogin(link, code), 'login-' + hash(token))
 }
 const confirmUser = (email: string) => row<StaffUser>(`insert into fidelia.users(email,email_confirmed_at) values($1,now())
-    on conflict(email) do update set email_confirmed_at=coalesce(fidelia.users.email_confirmed_at,now()) returning id,email`, [email])
+    on conflict(email) do update set email_confirmed_at=coalesce(fidelia.users.email_confirmed_at,now()) returning id,email,session_version`, [email])
 /** Consomme le lien et renvoie le compte, créé à la première connexion. */
 export async function consumeLogin(token: string) {
   const used = await row<{ email: string }>('update fidelia.login_tokens set consumed_at=now() where hash=$1 and consumed_at is null and expires_at>now() returning email', [hash(token)])
@@ -62,6 +63,18 @@ export async function consumeCode(email: string, code: string) {
   return confirmUser(email)
 }
 export async function sessionToken(user: StaffUser) {
-  return new SignJWT({ scope: 'staff', email: user.email }).setProtectedHeader({ alg: 'HS256' }).setSubject(user.id).setIssuedAt().setExpirationTime(maxAge + 's').sign(key())
+  return new SignJWT({ scope: 'staff', email: user.email, version: user.session_version }).setProtectedHeader({ alg: 'HS256' }).setSubject(user.id).setIssuedAt().setExpirationTime(maxAge + 's').sign(key())
+}
+export async function loginWithPassword(email: string, password: string): Promise<StaffUser | null> {
+  const limited = await row<{ allowed: boolean }>('select fidelia.fidelia_rate($1,8,900) as allowed', ['password:' + email])
+  if (!limited?.allowed) throw new Error('Connexion : trop de tentatives. Réessayez dans 15 minutes ou utilisez un code.')
+  const capacity = await row<{ allowed: boolean }>('select fidelia.fidelia_rate($1,120,60) as allowed', ['password:global:capacity'])
+  if (!capacity?.allowed) throw new Error('Connexion : réessayez dans une minute ou utilisez un code.')
+  const user = await row<StaffUser & { password_hash: string | null }>('select id,email,password_hash,session_version from fidelia.users where email=$1 and email_confirmed_at is not null', [email])
+  if (!(await verifyPassword(password, user?.password_hash ?? null)) || !user) return null
+  return { id: user.id, email: user.email, session_version: user.session_version }
+}
+export async function setVerifiedPassword(user: StaffUser, password: string) {
+  return row<StaffUser>('update fidelia.users set password_hash=$2,session_version=session_version+1 where id=$1 and session_version=$3 returning id,email,session_version', [user.id, await hashPassword(password), user.session_version])
 }
 export const sessionOptions = (secure: boolean) => ({ httpOnly: true, sameSite: 'lax' as const, secure, path: '/', maxAge })

@@ -1,6 +1,6 @@
 # Politique de confidentialité de Rudia
 
-Projet à valider avant publication. Date d’entrée en vigueur [date].
+Version du 29 novembre 2026. Cette politique concerne l’application mobile Rudia, la caisse en ligne et les cartes de fidélité.
 
 ## Qui traite les données
 
@@ -8,13 +8,15 @@ Pour les comptes commerçants, la gestion du service, le support et sa sécurit�
 
 ## Données, usages et bases légales
 
-L’adresse e-mail professionnelle, le rôle, les établissements associés et les données d’invitation permettent de créer les accès et de fournir le service. [Valider la base contractuelle pour les titulaires et la base applicable aux membres d’équipe.] Les journaux techniques et les contrôles de débit servent à la sécurité et à l’intégrité du service. [Documenter la base retenue et la durée des journaux.] Les informations fournies au support servent à traiter les demandes. Les données de facturation sont utilisées lorsque les offres payantes sont activées. [Compléter les bases et obligations applicables.]
+Pour fournir le service convenu avec le commerçant, YUKY utilise son adresse professionnelle et les informations de son établissement. La gestion des accès des équipiers, la prévention des abus et le traitement des demandes d’assistance relèvent de son intérêt légitime à exploiter et sécuriser le service. L’adresse de connexion est nécessaire pour ouvrir la caisse. Les journaux d’administration permettent de retrouver l’auteur et la date d’une opération.
 
 Les cartes peuvent inclure les coordonnées, les mouvements, les récompenses, l’anniversaire facultatif et les choix de communication. Les personnes peuvent consulter et corriger leurs coordonnées, exporter leurs données ou demander la suppression de leur carte depuis « Mes données ». Les préférences de communication sont accessibles sur la carte et par les liens de retrait dans les campagnes concernées.
 
-## Destinataires et conservation
+Le commerce peut enregistrer le montant d’un achat si cette option est activée. Une invitation commerciale par e-mail repose sur le choix du titulaire de la carte. Le retrait est possible dans les préférences. La caméra sert à lire le QR de la carte lorsque vous autorisez son utilisation. L’affiche QR que vous enregistrez sur le téléphone et son lien restent sur cet appareil pour permettre la consultation hors ligne.
 
-L’éditeur et les prestataires habilités interviennent selon leurs missions d’hébergement, d’envoi, de sauvegarde et d’assistance. Les services Wallet reçoivent les informations nécessaires si le client choisit d’ajouter sa carte. [Indiquer les prestataires effectivement activés, les pays et les garanties des transferts éventuels.]
+## Destinataires
+
+Les personnes habilitées du commerce accèdent aux cartes de leur établissement. YUKY et ses prestataires techniques interviennent pour l’hébergement, la sécurité, les sauvegardes et l’assistance. Hostinger assure le transport des e-mails dans la configuration SMTP de Rudia. Cloudflare R2 sert au stockage des sauvegardes. Si vous ajoutez une carte à Apple Wallet ou à Google Wallet, le fournisseur choisi reçoit les informations nécessaires à son affichage et à ses mises à jour. Vous pouvez demander à YUKY les coordonnées des destinataires ainsi que les lieux de traitement et les garanties de transfert applicables à vos données.
 
 ## Durées retenues par Rudia
 
@@ -36,4 +38,3 @@ Les cookies de session et les informations conservées dans le navigateur permet
 
 Vous pouvez exercer, sous les conditions prévues par le RGPD, vos droits d’accès, de rectification, d’effacement, de limitation, d’opposition et de portabilité. Lorsque le traitement repose sur votre consentement, vous pouvez le retirer à tout moment. Écrivez à contact@yuky.fr pour les traitements de Rudia ou contactez votre commerce pour les traitements liés à sa carte. Vous pouvez également déposer une réclamation auprès de la CNIL.
 
-Référence de rédaction [CNIL](https://www.cnil.fr/fr/passer-laction/rgpd-exemples-de-mentions-dinformation).

@@ -49,7 +49,7 @@ const fixtureUrl = moduleUrl(`
   export const shopColumns = 's.id,s.name'
 ` + [
   'asUser', 'origin', 'consumeCode', 'legacySessionCookie', 'requestLogin', 'sessionCookie',
-  'sessionOptions', 'sessionToken', 'markNoticesRead', 'loadCard', 'sendEmail', 'emails',
+  'loginWithPassword', 'setVerifiedPassword', 'sessionOptions', 'sessionToken', 'markNoticesRead', 'loadCard', 'sendEmail', 'emails',
   'notifyManagers', 'storageEnabled', 'storeLogo', 'billingAction', 'requirePro', 'campaignAction',
   'assistantEnabled', 'draftCampaign', 'monthlyReport', 'hash', 'walletAvailability',
 ].map(name => 'export const ' + name + ' = undefined').join('\n'))
