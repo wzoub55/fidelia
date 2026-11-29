@@ -31,6 +31,9 @@
   transition: background-color 180ms, border-color 180ms, transform 180ms, box-shadow 180ms;
 }
 .login, .secondary { border-color: #d9cbed; background: #fff; color: var(--deep) }
+.platformLogos, .platformLabel { display: inline-flex; align-items: center; gap: 6px }
+.platformLabel { margin-bottom: 3px }
+.platformLogos img, .platformLabel img { flex: none }
 .primary { padding-inline: 21px; background: var(--accent); color: #fff; box-shadow: 0 9px 24px #6335d833 }
 .login:hover, .secondary:hover { background: var(--lilac); border-color: #bdabdf }
 .primary:hover { background: var(--accent-deep); box-shadow: 0 12px 28px #6335d84a }
@@ -154,6 +157,8 @@
   .actions { gap: 7px }
   .actions > button { gap: 7px; padding-inline: 9px; font-size: .8rem }
   .actions > button svg { width: 16px }
+  .platformLogos { gap: 4px }
+  .platformLogos img { width: 15px; height: 15px }
 }
 
 @media (max-width: 365px) {

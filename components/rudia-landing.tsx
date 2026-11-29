@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { ArrowDown, ArrowRight, Check, Download, Gift, QrCode, ScanLine, Smartphone, Sparkles, Store } from 'lucide-react'
+import { ArrowDown, ArrowRight, Check, Gift, QrCode, ScanLine, Smartphone, Sparkles, Store } from 'lucide-react'
 import { Modal } from './presentation'
 import styles from './rudia-landing.module.css'
 
@@ -17,6 +17,10 @@ const steps = [
   { title: 'Partagez votre QR', body: 'Affichez-le au comptoir. Vos clients s’inscrivent et retrouvent leur carte sur leur téléphone.', icon: QrCode },
   { title: 'Validez les passages', body: 'Scannez la carte en caisse. Rudia compte les passages et indique quand le cadeau est prêt.', icon: ScanLine },
 ]
+
+function PlatformLogo({ platform }: { platform: 'android' | 'apple' }) {
+  return <Image src={`/${platform}-platform.svg`} alt="" width={18} height={18} />
+}
 
 export function RudiaLanding({ available, onStart }: { available: boolean; onStart: () => void }) {
   const [installPrompt, setInstallPrompt] = useState<InstallEvent | null>(null)
@@ -80,7 +84,10 @@ export function RudiaLanding({ available, onStart }: { available: boolean; onSta
           <p className={styles.lead}>Votre carte de fidélité, à vos couleurs et dans la poche de vos clients. Un QR pour s’inscrire, un scan en caisse et une bonne raison de revenir.</p>
           <div className={styles.actions}>
             <button type="button" className={styles.primary} disabled={!available} onClick={onStart}>Créer mon programme <ArrowRight size={19} /></button>
-            <button type="button" className={styles.secondary} onClick={() => void install()}><Download size={18} /> {installed ? 'Application installée' : 'Installer l’app'}</button>
+            <button type="button" className={styles.secondary} onClick={() => void install()}>
+              <span className={styles.platformLogos} aria-hidden="true"><PlatformLogo platform="android" /><PlatformLogo platform="apple" /></span>
+              {installed ? 'Application installée' : 'Installer l’app'}
+            </button>
           </div>
           {!available && <p role="status" className={styles.feedback}>La connexion par e-mail est temporairement indisponible.</p>}
           <p className={styles.compatibility}><Smartphone size={17} /> Cartes compatibles avec Apple Wallet et Google Wallet</p>
@@ -128,8 +135,8 @@ export function RudiaLanding({ available, onStart }: { available: boolean; onSta
     {installHelp && <Modal title="Installer Rudia" onClose={() => setInstallHelp(false)}>
       <div className="stack">
         <p>Ajoutez Rudia à votre écran d’accueil pour retrouver rapidement votre espace commerçant.</p>
-        <p><strong>iPhone ou iPad</strong> · Dans Safari, ouvrez Partager, puis choisissez « Sur l’écran d’accueil ».</p>
-        <p><strong>Android</strong> · Dans Chrome, ouvrez le menu ⋮ et choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
+        <div><strong className={styles.platformLabel}><PlatformLogo platform="apple" /> iOS · iPhone ou iPad</strong><p>Dans Safari, ouvrez Partager, puis choisissez « Sur l’écran d’accueil ».</p></div>
+        <div><strong className={styles.platformLabel}><PlatformLogo platform="android" /> Android</strong><p>Dans Chrome, ouvrez le menu ⋮ et choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p></div>
         <p><strong>Ordinateur</strong> · Dans Chrome ou Edge, utilisez l’icône d’installation dans la barre d’adresse ou l’option d’installation du menu.</p>
         <button type="button" className="btn primary" onClick={() => setInstallHelp(false)}>Compris</button>
       </div>
