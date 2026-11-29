@@ -1,6 +1,7 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
 import { AwsClient } from 'aws4fetch'
+import sharp from 'sharp'
 
 // Stockage des logos sur Cloudflare R2 (API S3). Le bucket reste privé : le serveur sert les images.
 // La colonne shops.logo contient « r2:<clé> » (ou une ancienne image data:… en base64).
@@ -24,12 +25,25 @@ export async function getObject(key: string) {
 }
 /** Enregistre un logo envoyé en data URL et renvoie la référence à mettre dans shops.logo. */
 export async function storeLogo(shop: string, dataUrl: string) {
-  if (!storageEnabled()) return dataUrl
-  const match = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/i.exec(dataUrl)
-  if (!match) throw new Error('Vérifiez le format du logo.')
-  const body = Buffer.from(match[2], 'base64')
-  const key = 'logos/' + shop + '/' + createHash('sha256').update(body).digest('hex').slice(0, 16) + '.' + match[1].split('/')[1].replace('jpeg', 'jpg')
-  await putObject(key, body, match[1].toLowerCase())
+  const match = /^data:image\/(png|jpeg|webp);base64,([a-z0-9+/=]+)$/i.exec(dataUrl)
+  if (!match || dataUrl.length > 100_000) throw new Error('Vérifiez le format du logo.')
+  const input = Buffer.from(match[2], 'base64')
+  const bytes = input.subarray(0, 12)
+  const format = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? 'png'
+    : bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255])) ? 'jpeg'
+    : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP' ? 'webp'
+    : null
+  if (format !== match[1].toLowerCase()) throw new Error('Vérifiez le format du logo.')
+  let image: Buffer
+  try {
+    image = await sharp(input, { limitInputPixels: 4_000_000 }).rotate()
+      .resize(384, 384, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toBuffer()
+  } catch {
+    throw new Error('Vérifiez le format et les dimensions du logo.')
+  }
+  if (!storageEnabled()) return 'data:image/webp;base64,' + image.toString('base64')
+  const key = 'logos/' + shop + '/' + createHash('sha256').update(image).digest('hex').slice(0, 16) + '.webp'
+  await putObject(key, image, 'image/webp')
   return 'r2:' + key
 }
 /** Contenu binaire d’un logo, quel que soit son mode de stockage. */

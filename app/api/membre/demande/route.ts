@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { rpcValue } from '@/lib/db'
-import { memberCookie, memberCookieOptions, publicShop, signMember } from '@/lib/public'
+import { hash, memberCookie, memberCookieOptions, publicShop, signMember } from '@/lib/public'
 import { sendRecovery, sendWelcome } from '@/lib/members'
 
 const optional = (value: FormDataEntryValue | null) => typeof value === 'string' ? value.trim() : ''
@@ -34,6 +34,8 @@ export async function POST(request: NextRequest) {
     if (!process.env.MEMBER_SIGNING_SECRET) return redirect(back + 'error=service')
     // Plafond partagé : 10 demandes par adresse IP et par quart d’heure.
     if (!(await rpcValue<boolean>('fidelia_rate', { p_key: 'enroll:' + ip, p_limit: 10, p_seconds: 900 }))) return redirect('/carte/e-mail')
+    const recipient = hash(address.data)
+    if (!(await rpcValue<boolean>('fidelia_rate', { p_key: 'enroll-recipient:' + recipient, p_limit: 5, p_seconds: 3600 }))) return redirect('/carte/e-mail')
     if (enrollment?.data) {
       // Carte immédiate : le client l’ajoute à son Wallet devant le comptoir. L’e-mail confirme l’adresse ensuite.
       const id = await rpcValue<string>('fidelia_enroll', { p_shop: shop.id, p_email: address.data, p_enrollment: enrollment.data })

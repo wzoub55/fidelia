@@ -37,7 +37,7 @@ export async function sendEmail(to: string, mail: Mail, key: string, options: Ma
     console.info('[Rudia] E-mail pour ' + to + ' · ' + mail.subject + '\n' + mail.text); return 'console-' + key
   }
   if (smtpEnabled()) {
-    const info = await smtp().sendMail({ from: fromAddress(fromName), replyTo: replyTo || undefined, to, subject: mail.subject, text: mail.text, html: mail.html, headers: { ...headers, 'X-Fidelia-Key': key } })
+    const info = await smtp().sendMail({ from: fromAddress(fromName), replyTo: replyTo || undefined, to, subject: mail.subject, text: mail.text, html: mail.html, headers: { ...headers, 'X-Rudia-Key': key } })
     return info.messageId
   }
   if (!resendEnabled() || !sender()) {

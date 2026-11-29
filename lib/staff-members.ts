@@ -10,16 +10,16 @@ import type { Card } from './model'
 
 const uuid = z.string().uuid()
 const email = z.email().max(254).transform(value => value.toLowerCase())
-export const loadCard = async (shop: string, id: string) => ok({
+export const loadCard = async (shop: string, id: string, manager: boolean) => ok({
   card: await row<Card>(cardSql('c.shop_id=$1 and c.id=$2'), [shop, id]) ?? null,
-  history: await rows(movementSql('m.shop_id=$1 and m.card_id=$2') + ' order by m.version desc limit 50', [shop, id]),
+  history: await rows(movementSql('m.shop_id=$1 and m.card_id=$2', manager) + ' order by m.version desc limit 50', [shop, id]),
 })
 
 export async function staffMemberAction(body: Record<string, unknown> & { action: string }, shopId: string, staff: { actor: string; manager: boolean; slug: string }) {
   if ((body.action === 'member-save' || body.action === 'member-delete') && !staff.manager) return fail('Accès refusé', 403)
   if (body.action === 'members') {
     // Liste paginée (50 par page) avec recherche et filtres ; le total est toujours affiché.
-    const query = z.string().trim().max(120).default('').parse(body.query).replace(/^fidelia:/, '')
+    const query = z.string().trim().max(120).default('').parse(body.query).replace(/^(?:rudia|fidelia):/i, '')
     const filter = z.enum(['all', 'reward', 'near', 'unverified']).default('all').parse(body.filter)
     const offset = z.coerce.number().int().min(0).max(100000).default(0).parse(body.offset)
     const where = ['c.shop_id=$1']
@@ -45,7 +45,7 @@ export async function staffMemberAction(body: Record<string, unknown> & { action
     const id = await rpcValue<string>('fidelia_enroll', { p_shop: shopId, p_email: address, p_enrollment: { first: input.first, last: input.last, phone: input.phone, email: false, sms: false } })
     if (!id) return fail('Vérifiez : une carte existe déjà avec cette adresse e-mail. Recherchez-la dans Clients.', 409)
     if (input.email) await sendWelcome(shop, input.email, input.first).catch(error => console.error(error))
-    return loadCard(shopId, id)
+    return loadCard(shopId, id, staff.manager)
   }
   if (body.action === 'member-save') {
     const input = z.object({ card: uuid, first: z.string().trim().min(1).max(70), last: z.string().trim().max(70), email: z.union([z.literal(''), email]),
@@ -58,7 +58,7 @@ export async function staffMemberAction(body: Record<string, unknown> & { action
       const shop = await publicShop(staff.slug)
       if (shop) await sendWelcome(shop, input.email, input.first).catch(error => console.error(error))
     }
-    return loadCard(shopId, input.card)
+    return loadCard(shopId, input.card, staff.manager)
   }
   if (body.action === 'member-delete') {
     // Demande RGPD transmise au commerce : la carte est anonymisée, son historique chiffré reste pour les statistiques.

@@ -22,12 +22,12 @@ jobs:
       - run: npm test
       - run: npm run build
   public-e2e:
-    if: github.event_name == 'workflow_dispatch' && vars.FIDELIA_E2E_URL != ''
+    if: github.event_name == 'workflow_dispatch' && (vars.RUDIA_E2E_URL != '' || vars.FIDELIA_E2E_URL != '')
     needs: quality
     runs-on: ubuntu-latest
     env:
-      FIDELIA_E2E_URL: ${{ vars.FIDELIA_E2E_URL }}
-      FIDELIA_E2E_PUBLIC_SHOP: ${{ vars.FIDELIA_E2E_PUBLIC_SHOP }}
+      RUDIA_E2E_URL: ${{ vars.RUDIA_E2E_URL || vars.FIDELIA_E2E_URL }}
+      RUDIA_E2E_PUBLIC_SHOP: ${{ vars.RUDIA_E2E_PUBLIC_SHOP || vars.FIDELIA_E2E_PUBLIC_SHOP }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

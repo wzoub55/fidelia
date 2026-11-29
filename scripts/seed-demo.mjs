@@ -6,8 +6,8 @@ import { databaseConfig, required } from './config.mjs'
 const client = new pg.Client(databaseConfig())
 try {
   if (!process.argv.includes('--apply-demo')) throw new Error('Indiquez --apply-demo pour créer explicitement les deux commerces fictifs.')
-  const email = required('FIDELIA_DEMO_MANAGER_EMAIL').toLowerCase()
-  const adminEmail = required('FIDELIA_DEMO_ADMIN_EMAIL').toLowerCase()
+  const email = required('RUDIA_DEMO_MANAGER_EMAIL', 'FIDELIA_DEMO_MANAGER_EMAIL').toLowerCase()
+  const adminEmail = required('RUDIA_DEMO_ADMIN_EMAIL', 'FIDELIA_DEMO_ADMIN_EMAIL').toLowerCase()
   await client.connect()
   // L’administrateur dispose d’un compte même avant sa première connexion.
   const admin = (await client.query(`insert into fidelia.users(email,email_confirmed_at) values($1,now())

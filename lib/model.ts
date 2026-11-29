@@ -16,7 +16,7 @@ export type Kind = 'purchase' | 'reward' | 'paper' | 'reversal' | 'bonus' | 'exp
 export type Movement = { id: string; kind: Kind; before_count: number; after_count: number; occurred_at: string; reason: string | null; spend_cents: number | null; amount: number | null; card: Pick<Card, 'first_name' | 'last_name'>; actor_label?: string }
 export type Metrics = { purchases: number; enrollments: number; rewards: number; returning: number; eligible: number; available: number; absent: number; week: { day: string; total: number }[] }
 export type Insights = {
-  days: number; revenueToday: number; revenue: number; basket: number; withAmount: number; visits: number; newMembers: number; members: number; inWallet: number
+  days: number; revenueToday: number | null; revenue: number | null; basket: number | null; withAmount: number | null; visits: number; newMembers: number; members: number; inWallet: number
   referred: number; referralsConverted: number; birthdaysMonth: number; top: { first: string; last: string; visits: number; spend: number }[]
 }
 export type Dashboard = { access: Access[]; shop: Shop; program: Program; members: Card[]; movement: Movement[]; metrics: Metrics; insights: Insights; email: string; isAdmin: boolean; plan: Plan; membersTotal: number; features: Features; unread: number }

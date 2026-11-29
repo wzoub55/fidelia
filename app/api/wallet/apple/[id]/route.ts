@@ -7,6 +7,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!walletAvailability().apple) return new Response('Apple Wallet indisponible', { status: 503 })
   const card = await walletCard(id)
   if (!card || card.shop.suspended || card.archived_at) return new Response(null, { status: 404 })
-  try { return new Response(Uint8Array.from(await applePass(card)), { headers: { 'Content-Type': 'application/vnd.apple.pkpass', 'Content-Disposition': 'attachment; filename="fidelia.pkpass"', 'Cache-Control': 'private, no-store' } }) }
+  try { return new Response(Uint8Array.from(await applePass(card)), { headers: { 'Content-Type': 'application/vnd.apple.pkpass', 'Content-Disposition': 'attachment; filename="rudia.pkpass"', 'Cache-Control': 'private, no-store' } }) }
   catch { return new Response('Impossible de signer cette carte', { status: 502 }) }
 }

@@ -21,7 +21,7 @@ export default async function MemberCard({ params, searchParams }: { params: Pro
   if (!card || card.archived_at) notFound()
   // Accès expiré ou autre appareil : on propose de recevoir un lien plutôt qu’une page introuvable.
   if (!(await cardAuth(id))) redirect('/inscription/' + card.shop.slug + '?mode=recuperer&expire=1')
-  const qr = await QRCode.toDataURL('fidelia:' + card.scan_token, { width: 230, margin: 2 })
+  const qr = await QRCode.toDataURL('rudia:' + card.scan_token, { width: 230, margin: 2 })
   const enabled = card.shop.suspended ? { apple: false, googlePublic: false } : walletAvailability()
   // Un seul bouton Wallet selon l’appareil ; les deux sur ordinateur.
   const agent = (await headers()).get('user-agent') ?? ''

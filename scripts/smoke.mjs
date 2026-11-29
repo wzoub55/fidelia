@@ -87,6 +87,20 @@ try {
   assert.equal(await emailTargets(), 1)
   ok('Double opt-in : offres e-mail seulement après confirmation de l’adresse')
 
+  const queueEmail = "select fidelia.fidelia_queue($1,$2,$3,'email','absent',0::smallint,'Test','Test',$4) as queued"
+  const recipients = JSON.stringify([{ id: randomUUID(), card: first, body: 'Test', credits: 0 }])
+  await rejects(queueEmail, [randomUUID(), manager, shop, recipients], /validation du commerce/)
+  await rejects('select fidelia.rudia_approve_marketing($1,$2,true)', [shop, seller], /Accès refusé/)
+  await q('insert into fidelia.platform_admins(user_id) values($1)', [manager])
+  await q('select fidelia.rudia_approve_marketing($1,$2,true)', [shop, manager])
+  await q('update fidelia.shops set email_quota=1 where id=$1', [shop])
+  const queued = randomUUID()
+  assert.equal((await one(queueEmail, [queued, manager, shop, recipients])).queued, 1)
+  assert.equal((await one(queueEmail, [queued, manager, shop, recipients])).queued, 1)
+  await rejects(queueEmail, [randomUUID(), manager, shop, recipients], /Quota e-mail/)
+  await q('select fidelia.rudia_approve_marketing($1,$2,false)', [shop, manager])
+  ok('Marketing e-mail : validation par un administrateur et quota de réservation appliqué')
+
   const third = await enroll(shop, 'nora@example.invalid', { first: 'Nora', email: false, sms: false, month: '', day: '', ref: '' })
   let c3 = await card(third)
   await operate(shop, third, c3.version, 'paper', { amount: 3 })
@@ -151,6 +165,13 @@ try {
   await as(seller)
   await rejects('select fidelia.fidelia_operate(p_shop=>$1,p_card=>$2,p_key=>$3,p_version=>0,p_kind=>$4)', [other, first, randomUUID(), 'purchase'], /Accès refusé/)
   ok('Cloisonnement : le vendeur du salon n’a aucun accès au snack partenaire')
+  const removeStaff = async (location, actor, target) => (await one(
+    'select fidelia.rudia_remove_staff($1,$2,$3) as conflict', [location, actor, target],
+  )).conflict
+  assert.match(await removeStaff(shop, seller, manager), /Accès refusé/)
+  assert.match(await removeStaff(shop, manager, manager), /autre gérant/)
+  assert.match(await removeStaff(other, seller, seller), /Accès refusé/)
+  ok('Équipe : le dernier gérant est conservé et le retrait respecte le rôle et l’établissement')
 
   await as(manager)
   const zoe = await enroll(shop, 'zoe@example.invalid', { first: 'Zoé', email: false, sms: false, month: '', day: '', ref: (await card(second)).referral_code })

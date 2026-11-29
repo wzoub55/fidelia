@@ -1,6 +1,6 @@
 import 'server-only'
 import { connect } from 'node:http2'
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { createHash, timingSafeEqual, X509Certificate } from 'node:crypto'
 import { importPKCS8, SignJWT } from 'jose'
 import { PKPass } from 'passkit-generator'
 import sharp from 'sharp'
@@ -16,6 +16,19 @@ export function walletAvailability() {
   }
 }
 const pem = (value: string) => value.includes('-----BEGIN') ? value.replaceAll('\\n', '\n') : Buffer.from(value, 'base64').toString()
+export function appleCertificateHealth() {
+  if (!walletAvailability().apple) return 'unconfigured'
+  try {
+    const certificates = [process.env.APPLE_SIGNER_CERT!, process.env.APPLE_WWDR!].map(value => new X509Certificate(pem(value)))
+    const now = Date.now()
+    if (certificates.some(cert => new Date(cert.validFrom).getTime() > now)) return 'not-yet-valid'
+    const expires = Math.min(...certificates.map(cert => new Date(cert.validTo).getTime()))
+    if (expires <= now) return 'expired'
+    return expires - now <= 30 * 86400_000 ? 'expiring' : 'valid'
+  } catch {
+    return 'invalid'
+  }
+}
 function appleCertificates() {
   return { wwdr: pem(process.env.APPLE_WWDR!), signerCert: pem(process.env.APPLE_SIGNER_CERT!), signerKey: pem(process.env.APPLE_SIGNER_KEY!), signerKeyPassphrase: process.env.APPLE_KEY_PASSPHRASE || undefined }
 }
@@ -24,7 +37,7 @@ export function matchSecret(a: string, b: string) {
   const second = Buffer.from(b)
   return first.length === second.length && timingSafeEqual(first, second)
 }
-export const cardBarcode = (card: WalletCard) => 'fidelia:' + card.scan_token
+export const cardBarcode = (card: WalletCard) => 'rudia:' + card.scan_token
 export const referralLink = (card: Pick<WalletCard, 'referral_code' | 'shop'>) => origin() + '/inscription/' + card.shop.slug + '?parrain=' + card.referral_code
 function xml(value: string) { return value.replace(/[&<>"']/g, x => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[x]!)) }
 export function stampArt(color: string, count: number, threshold: number) {
@@ -222,12 +235,12 @@ export async function googlePass(card: WalletCard) {
   return 'https://pay.google.com/gp/v/save/' + signed
 }
 export async function runWalletJobs() {
-  const jobs = await rpc<{ card_id: string; lease: string; tag: number }>('fidelia_claim_wallet')
   const active = walletAvailability()
+  if (!active.apple && !active.googlePublic) return []
+  const jobs = await rpc<{ card_id: string; lease: string; tag: number }>('fidelia_claim_wallet')
   return Promise.all(jobs.map(async job => {
     let error: string | null = null
     try {
-      if (!active.apple && !active.googlePublic) throw new Error('Wallet à configurer')
       const card = await walletCard(job.card_id)
       if (card) {
         if (active.googlePublic) await syncGoogle(card)

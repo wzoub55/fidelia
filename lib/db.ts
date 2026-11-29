@@ -5,13 +5,13 @@ import pg from 'pg'
 pg.types.setTypeParser(20, value => Number(value))
 
 type Runner = pg.Pool | pg.PoolClient
-const cache = globalThis as typeof globalThis & { fideliaPool?: pg.Pool }
+const cache = globalThis as typeof globalThis & { rudiaPool?: pg.Pool }
 const clean = (value?: string) => value?.trim().replace(/^["']|["']$/g, '') ?? ''
 
 export function configured() { return Boolean(clean(process.env.DATABASE_URL)) }
 export function pool() {
   if (!configured()) throw new Error('DATABASE_URL manquant')
-  return cache.fideliaPool ??= new pg.Pool({
+  return cache.rudiaPool ??= new pg.Pool({
     connectionString: clean(process.env.DATABASE_URL), max: Number(process.env.DATABASE_POOL ?? 8),
     ssl: process.env.DATABASE_SSL === 'require' ? { rejectUnauthorized: false } : process.env.DATABASE_SSL === 'verify' ? { rejectUnauthorized: true } : undefined,
     options: '-c search_path=fidelia', idleTimeoutMillis: 30000, connectionTimeoutMillis: 8000,
@@ -39,12 +39,10 @@ export async function rpcValue<T>(name: string, args: Record<string, unknown> = 
   const first = (await rpc(name, args, runner))[0]
   return (first ? Object.values(first)[0] : null) as T | null
 }
-/** Transaction au nom d’un membre de l’équipe : fidelia_private.uid() renvoie son identifiant. */
-export async function asUser<T>(user: string, work: (client: pg.PoolClient) => Promise<T>) {
+export async function inTransaction<T>(work: (client: pg.PoolClient) => Promise<T>) {
   const client = await pool().connect()
   try {
     await client.query('begin')
-    await client.query("select set_config('fidelia.user_id', $1, true)", [user])
     const result = await work(client)
     await client.query('commit')
     return result
@@ -52,6 +50,13 @@ export async function asUser<T>(user: string, work: (client: pg.PoolClient) => P
     await client.query('rollback').catch(() => {})
     throw error
   } finally { client.release() }
+}
+/** Le contexte d’équipe est limité à cette transaction. */
+export function asUser<T>(user: string, work: (client: pg.PoolClient) => Promise<T>) {
+  return inTransaction(async client => {
+    await client.query("select set_config('fidelia.user_id', $1, true)", [user])
+    return work(client)
+  })
 }
 export function origin() {
   const url = clean(process.env.APP_ORIGIN)
@@ -61,4 +66,4 @@ export function origin() {
 
 const cardColumns = 'c.id,c.first_name,c.last_name,c.email,c.phone,c.code,c.count,c.version,c.paper_used,c.created_at,c.birth_month,c.birth_day,c.referral_code,to_jsonb(p) as program'
 export const cardSql = (where: string) => 'select ' + cardColumns + ' from fidelia.cards c join fidelia.programs p on p.shop_id=c.shop_id and p.id=c.program_id where c.archived_at is null and ' + where
-export const movementSql = (where: string) => "select m.id,m.kind,m.before_count,m.after_count,m.occurred_at,m.reason,m.actor_label,m.spend_cents,m.amount,jsonb_build_object('first_name',c.first_name,'last_name',c.last_name) as card from fidelia.movements m join fidelia.cards c on c.shop_id=m.shop_id and c.id=m.card_id where c.archived_at is null and " + where
+export const movementSql = (where: string, showSpend: boolean) => "select m.id,m.kind,m.before_count,m.after_count,m.occurred_at,m.reason,m.actor_label," + (showSpend ? "m.spend_cents" : "null as spend_cents") + ",m.amount,jsonb_build_object('first_name',c.first_name,'last_name',c.last_name) as card from fidelia.movements m join fidelia.cards c on c.shop_id=m.shop_id and c.id=m.card_id where c.archived_at is null and " + where

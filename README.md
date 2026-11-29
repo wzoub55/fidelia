@@ -38,7 +38,7 @@ npm.cmd run dev
 - `db:migrate` modifie le schéma. Voir les [consignes d’exploitation](deploy/README.md) pour la bascule de production.
 - `db:check` et `test:db` exécutent des écritures dans une transaction annulée. Ils sont exclus des vérifications en lecture seule.
 
-Sans transport e-mail, en développement, les codes et liens envoyés depuis l’API peuvent s’afficher dans la console du serveur. Les adresses listées dans `FIDELIA_ADMIN_EMAILS` deviennent administratrices de la plateforme à leur connexion.
+Sans transport e-mail, en développement, les codes et liens envoyés depuis l’API peuvent s’afficher dans la console du serveur. Les adresses listées dans `RUDIA_ADMIN_EMAILS` deviennent administratrices de la plateforme à leur connexion.
 
 ## Parcours, e-mails et notifications
 
@@ -67,7 +67,7 @@ L’application se connecte avec un seul compte PostgreSQL. Le serveur vérifie 
 | Logos | Cloudflare R2 : `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`. `npm run storage:setup` vérifie les droits, crée le bucket s’il manque et migre les logos encore stockés en base. Le bucket reste privé : le serveur sert les images. |
 | Apple Wallet | Pass Type ID et certificat : `APPLE_*`. Vérifier sur iPhone l’installation, la mise à jour APNs et les notifications de message. |
 | Google Wallet | `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON`. Obtenir l’accès de publication avant diffusion. L’ajout d’une carte est confirmé par le rappel `/api/wallet/google/callback` puis relu auprès de Google (`hasUsers`). |
-| Stripe | `STRIPE_PRICE_ID` (Essentiel), `STRIPE_PRO_PRICE_ID` (facultatif), `STRIPE_SMS_PRICE_ID`, `SMS_PACK_CREDITS`, webhook `/api/webhooks/stripe`. |
+| Stripe | `STRIPE_PRICE_ID` (Essentiel), `STRIPE_PRO_PRICE_ID` (facultatif), `STRIPE_SMS_PRICE_ID`, `SMS_PACK_CREDITS`, webhook `/api/webhooks/stripe` (Checkout, changements d’abonnement, `invoice.paid`, `invoice.payment_failed`). |
 | SMS | `TWILIO_*`, `SMS_RATES` au format `+33:1,+262:5`. Webhook `/api/webhooks/twilio`. |
 | Assistant IA | `ANTHROPIC_API_KEY`. Modèle `claude-opus-5-5`, effort bas, repli automatique en cas de refus. Seules des statistiques anonymes sont envoyées. |
 
@@ -77,19 +77,19 @@ L’application se connecte avec un seul compte PostgreSQL. Le serveur vérifie 
 - Notifications Wallet : une diffusion manuelle par 20 heures et par commerce. Google applique ses propres limites de notification.
 - L’administration peut activer le lancement gratuit. Les cartes sont alors sans plafond commercial et les fonctions configurées sont disponibles. Les SMS restent désactivés.
 - [Déployer et superviser Rudia](deploy/README.md).
-- Commerces fictifs : `npm.cmd run seed:demo -- --apply-demo` (variables `FIDELIA_DEMO_*`).
+- Commerces fictifs : `npm.cmd run seed:demo -- --apply-demo` (variables `RUDIA_DEMO_*`).
 
 ## API caisse connectée
 
 ```http
 POST /api/caisse/v1/passages
-Authorization: Bearer fid_…
+Authorization: Bearer rud_…
 Content-Type: application/json
 
-{ "card": "C5A977577E", "amount_cents": 1850, "kind": "purchase", "idempotency_key": "uuid facultatif" }
+{ "card": "C5A977577E", "amount_cents": 1850, "kind": "purchase", "idempotency_key": "uuid fourni par la caisse" }
 ```
 
-Réponse : `{ "ok": true, "code": "…", "firstName": "…", "count": 4, "version": 7, "rewardAvailable": false }`. Une même `idempotency_key` ne crédite qu’une fois. La clé se génère dans **Croissance → Caisse connectée**.
+Réponse : `{ "ok": true, "code": "…", "firstName": "…", "count": 4, "version": 7, "rewardAvailable": false }`. Générez un UUID par passage et réutilisez-le pour toute relance. L’API répond 429 au-delà de 240 requêtes par minute et par établissement. La clé se génère dans **Croissance → Caisse connectée**.
 
 ## Vérifications
 

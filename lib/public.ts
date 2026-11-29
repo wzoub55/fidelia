@@ -41,9 +41,11 @@ export async function verifyMember(token: string, scope: string) {
     return payload.scope === scope && typeof payload.sub === 'string' ? payload.sub : null
   } catch { return null }
 }
-export const memberCookie = (id: string) => 'fidelia-card-' + id
+export const memberCookie = (id: string) => 'rudia-card-' + id
+export const legacyMemberCookie = (id: string) => 'fidelia-card-' + id
 export async function cardAuth(id: string) {
-  const token = (await cookies()).get(memberCookie(id))?.value
+  const store = await cookies()
+  const token = (store.get(memberCookie(id)) ?? store.get(legacyMemberCookie(id)))?.value
   return Boolean(token && await verifyMember(token, 'card') === id)
 }
 export async function walletCard(id: string) {

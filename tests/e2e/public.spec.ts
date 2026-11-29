@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 test.beforeEach(() => {
-  if (!process.env.FIDELIA_E2E_URL) throw new Error('Indiquez l’URL du serveur Rudia existant dans FIDELIA_E2E_URL.')
+  if (!(process.env.RUDIA_E2E_URL ?? process.env.FIDELIA_E2E_URL)) throw new Error('Indiquez l’URL du serveur Rudia existant dans RUDIA_E2E_URL.')
 })
 
 test('Accueil commerçant et entrée de connexion', async ({ page }) => {
@@ -73,7 +73,7 @@ test('Aide publique, FAQ Wallet et contact accessibles sans compte', async ({ pa
 })
 
 test('Affichette d’un commerce existant sans inscription', async ({ page, request }) => {
-  const slug = process.env.FIDELIA_E2E_PUBLIC_SHOP
+  const slug = process.env.RUDIA_E2E_PUBLIC_SHOP ?? process.env.FIDELIA_E2E_PUBLIC_SHOP
   test.skip(!slug, 'Aucun slug public de commerce fourni.')
   await page.goto('/affiche/' + slug)
   const link = page.getByRole('link', { name: 'Télécharger l’affiche (image A5)' })

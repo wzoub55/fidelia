@@ -7,7 +7,8 @@ import { sendEmail } from './mailer'
 import { emails } from './emails'
 import { hash } from './public'
 
-export const sessionCookie = 'fidelia-session'
+export const sessionCookie = 'rudia-session'
+export const legacySessionCookie = 'fidelia-session'
 const maxAge = 30 * 86400
 function key() {
   const secret = process.env.SESSION_SECRET || process.env.MEMBER_SIGNING_SECRET
@@ -18,7 +19,8 @@ export type StaffUser = { id: string; email: string }
 
 /** Utilisateur de l’équipe connecté, vérifié en base à chaque requête. */
 export async function currentUser(): Promise<StaffUser | null> {
-  const token = (await cookies()).get(sessionCookie)?.value
+  const store = await cookies()
+  const token = (store.get(sessionCookie) ?? store.get(legacySessionCookie))?.value
   if (!token) return null
   try {
     const { payload } = await jwtVerify(token, key(), { algorithms: ['HS256'] })

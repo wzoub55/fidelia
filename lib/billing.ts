@@ -1,6 +1,6 @@
 import 'server-only'
 import Stripe from 'stripe'
-import { origin, row, rpc } from './db'
+import { inTransaction, origin, row, rpc, rpcValue } from './db'
 import type { Plan } from './model'
 
 export function stripeClient() {
@@ -71,19 +71,34 @@ export async function applyStripe(stripe: Stripe, event: Stripe.Event) {
   }
   let id: string | undefined
   if (event.type.startsWith('customer.subscription.')) id = (object as Stripe.Subscription).id
-  if (event.type === 'checkout.session.completed') {
+  if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
     const checkout = object as Stripe.Checkout.Session
-    if (typeof checkout.subscription === 'string') id = checkout.subscription
+    id = typeof checkout.subscription === 'string' ? checkout.subscription : checkout.subscription?.id
+  }
+  if (event.type === 'invoice.paid' || event.type === 'invoice.payment_failed') {
+    const invoice = event.data.object as Stripe.Invoice & { subscription?: string | Stripe.Subscription | null }
+    const reference = invoice.parent?.subscription_details?.subscription ?? invoice.subscription
+    id = typeof reference === 'string' ? reference : reference?.id
   }
   if (!id) return
-  const subscription = await stripe.subscriptions.retrieve(id, { expand: ['latest_invoice'] })
-  const shop = subscription.metadata.shop
-  const known = prices()
-  const item = subscription.items.data.find(entry => entry.price.id === known.essentiel || (known.pro && entry.price.id === known.pro))
-  const period = item?.current_period_end
-  if (!shop || !period || !item) return
-  const latestInvoice = typeof subscription.latest_invoice === 'object' ? subscription.latest_invoice : null
-  const paid = subscription.status === 'trialing' || latestInvoice?.status === 'paid'
-  await rpc('fidelia_stripe', { p_event: event.id, p_shop: shop, p_created: event.created, p_customer: typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id, p_subscription: subscription.id, p_status: subscription.status, p_until: paid ? new Date(period * 1000).toISOString() : null, p_cancel: subscription.cancel_at_period_end, p_checkout: null, p_credits: 0 })
-  await rpc('fidelia_stripe_plan', { p_shop: shop, p_subscription: subscription.id, p_created: event.created, p_plan: item.price.id === known.pro ? 'pro' : 'essentiel' })
+  await inTransaction(async client => {
+    // Sérialise la lecture Stripe et l’écriture locale pour un même abonnement.
+    await client.query("select pg_advisory_xact_lock(hashtextextended($1,8))", [id])
+    const subscription = await stripe.subscriptions.retrieve(id, { expand: ['latest_invoice'] })
+    const shop = subscription.metadata.shop
+    const known = prices()
+    const item = subscription.items.data.find(entry => entry.price.id === known.essentiel || (known.pro && entry.price.id === known.pro))
+    const period = item?.current_period_end
+    if (!shop || !period || !item) return
+    const latestInvoice = typeof subscription.latest_invoice === 'object' ? subscription.latest_invoice : null
+    const paid = subscription.status === 'trialing' || latestInvoice?.status === 'paid'
+    const recorded = await rpcValue<boolean>('fidelia_stripe', {
+      p_event: event.id, p_shop: shop, p_created: event.created,
+      p_customer: typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id,
+      p_subscription: subscription.id, p_status: subscription.status,
+      p_until: paid ? new Date(period * 1000).toISOString() : null,
+      p_cancel: subscription.cancel_at_period_end, p_checkout: null, p_credits: 0,
+    }, client)
+    if (recorded) await rpc('fidelia_stripe_plan', { p_shop: shop, p_subscription: subscription.id, p_created: event.created, p_plan: item.price.id === known.pro ? 'pro' : 'essentiel' }, client)
+  })
 }

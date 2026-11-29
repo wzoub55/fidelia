@@ -20,11 +20,16 @@ const walletEnabled = () => {
   const { apple, googlePublic } = walletAvailability()
   return apple || googlePublic
 }
-const campaignChannels = async () => ({
-  wallet: walletEnabled(),
-  email: mailEnabled(),
-  sms: smsEnabled() && !(await row<{ free: boolean }>('select fidelia_private.launch_free() as free'))?.free,
-})
+const campaignChannels = async (shop: string) => {
+  const state = await row<{ approved: boolean; free: boolean }>(
+    'select email_marketing_approved as approved,fidelia_private.launch_free() as free from fidelia.shops where id=$1 and not suspended', [shop],
+  )
+  return {
+    wallet: walletEnabled(), email: mailEnabled() && Boolean(state?.approved),
+    emailApprovalPending: mailEnabled() && state?.approved === false,
+    sms: smsEnabled() && state?.free === false,
+  }
+}
 const withdraw = (id: string) => origin() + '/retrait/' + id
 
 export async function campaignAction(actor: string, shop: string, body: Record<string, unknown> & { action: string }, trusted = false) {
@@ -39,7 +44,7 @@ export async function campaignAction(actor: string, shop: string, body: Record<s
       rpc('fidelia_campaign_returns', { p_shop: shop, p_campaigns: ids }),
     ]) : [[], []]
     const scheduled = await rows("select id,input,run_at,state,error from fidelia.scheduled_campaigns where shop_id=$1 and (state in ('pending','running') or run_at>now()-interval '7 days') order by run_at desc limit 20", [shop])
-    return { campaigns, breakdown, returns, scheduled, credits: billing?.sms_credits ?? 0, ...await campaignChannels() }
+    return { campaigns, breakdown, returns, scheduled, credits: billing?.sms_credits ?? 0, ...await campaignChannels(shop) }
   }
   if (body.action === 'campaign-cancel') {
     await rows("update fidelia.scheduled_campaigns set state='canceled' where id=$1 and shop_id=$2 and state='pending'", [z.string().uuid().parse(body.id), shop])
@@ -49,7 +54,9 @@ export async function campaignAction(actor: string, shop: string, body: Record<s
   const input = campaignSchema.parse(body)
   const key = body.action === 'campaign-send' ? z.string().uuid().parse(body.key) : undefined
   if (key && await row('select 1 from fidelia.campaigns where id=$1 and shop_id=$2', [key, shop])) return { queued: true }
-  if (!(await campaignChannels())[input.channel]) throw new Error('Campagne indisponible : ce canal est désactivé.')
+  const channels = await campaignChannels(shop)
+  if (input.channel === 'email' && channels.emailApprovalPending) throw new Error('Campagne e-mail : validation du commerce requise.')
+  if (!channels[input.channel]) throw new Error('Campagne indisponible : ce canal est désactivé.')
   // Envoi programmé : les destinataires sont recalculés au moment de l’envoi (accords et désinscriptions à jour).
   if (key && !trusted && body.at) {
     const at = new Date(z.string().parse(body.at))
@@ -144,7 +151,7 @@ export async function runCampaignJobs() {
         // Refus définitif du serveur SMTP (5xx) : adresse invalide, exclue des prochains envois.
         const code = (error as { responseCode?: number }).responseCode
         if (code && code >= 550) await deliveryStatus(delivery.id, null, 'failed', { exclusion: 'Adresse e-mail invalide' })
-        else await deliveryStatus(delivery.id, null, 'uncertain', { retry: true })
+        else await deliveryStatus(delivery.id, null, 'uncertain')
       }
     }
     return true

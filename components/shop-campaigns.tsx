@@ -10,7 +10,7 @@ const channels: Record<string, string> = { wallet: 'Notification Wallet (gratuit
 const statuses: Record<string, string> = { queued: 'en attente', sending: 'en cours', accepted: 'acceptés', delivered: 'livrés', failed: 'échoués', excluded: 'exclus', uncertain: 'à rapprocher' }
 type Quote = { count: number; credits: number; zones: Record<string, { people: number; segments: number; credits: number }>; skipped: number; sample: string; signature: string }
 type ScheduledCampaign = { id: string; input: { subject: string; channel: string }; run_at: string; state: string; error: string | null }
-type CampaignList = { scheduled: ScheduledCampaign[]; campaigns: { id: string; subject: string; channel: string; segment: string; created_at: string }[]; breakdown: { campaign_id: string; state: string; total: number }[]; returns: { campaign_id: string; eligible: number; returned: number }[]; credits: number; sms: boolean; email: boolean; wallet: boolean }
+type CampaignList = { scheduled: ScheduledCampaign[]; campaigns: { id: string; subject: string; channel: string; segment: string; created_at: string }[]; breakdown: { campaign_id: string; state: string; total: number }[]; returns: { campaign_id: string; eligible: number; returned: number }[]; credits: number; sms: boolean; email: boolean; emailApprovalPending: boolean; wallet: boolean }
 export function Campaigns({ dashboard }: { dashboard: Dashboard }) {
   const api = useManage(dashboard.shop.id)
   const { features } = dashboard
@@ -23,7 +23,7 @@ export function Campaigns({ dashboard }: { dashboard: Dashboard }) {
   const confirmation = useRef<{ key: string; input: Record<string, unknown> } | null>(null)
   const refresh = useCallback(async () => setOverview(await api.call('campaign-list')), [api.call])
   useEffect(() => { void refresh().catch(cause => api.setFeedback({ error: true, text: message(cause) })) }, [refresh, api.setFeedback])
-  const enabled = overview ?? { wallet: features.apple || features.google, sms: features.sms, email: features.email }
+  const enabled = overview ?? { wallet: features.apple || features.google, sms: false, email: false }
   const available = (Object.entries(channels) as [keyof Pick<CampaignList, 'wallet' | 'sms' | 'email'>, string][]).filter(([key]) => enabled[key])
   const channel = available.find(([key]) => key === chosenChannel)?.[0] ?? available[0]?.[0]
   const segment = channel !== 'wallet' && chosenSegment === 'all' ? 'near' : chosenSegment
@@ -55,6 +55,7 @@ export function Campaigns({ dashboard }: { dashboard: Dashboard }) {
     void api.run(async () => { const reply = await api.call('campaign-send', { ...saved.input, key: saved.key }); setQuote(undefined); confirmation.current = null; api.report(reply.scheduled ? 'Campagne programmée pour le ' + dateLabel.format(new Date(reply.at)) + '.' : channel === 'wallet' ? (reply.count ?? 0) + ' carte(s) installée(s) dans un Wallet : la notification part dans les minutes qui suivent.' : 'Campagne placée dans la file d’envoi.'); await refresh() })
   }
   return <div className="manage-grid"><section className="panel manage-panel"><div className="panel-heading"><div><h2>Préparer un message</h2><p>{enabled.sms && overview ? overview.credits + ' crédits SMS disponibles' : 'Choisissez votre canal et votre audience'}</p></div><div className="feature-icon"><Mail size={19} /></div></div>
+    {overview?.emailApprovalPending && <p className="muted small">Les campagnes e-mail seront disponibles après validation de votre établissement.</p>}
   {api.status}{channel ? <form className="stack" onSubmit={preview} onChange={() => { setQuote(undefined); confirmation.current = null }}>
     <label>Canal<select value={channel} onChange={event => { setChannel(event.target.value); if (event.target.value !== 'wallet' && segment === 'all') setSegment('near') }}>{available.map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label>
     {channel === 'wallet' && <small className="muted"><Bell size={13} /> S’affiche sur l’écran verrouillé des clients ayant ajouté la carte. Une diffusion par jour, 300 caractères maximum.</small>}

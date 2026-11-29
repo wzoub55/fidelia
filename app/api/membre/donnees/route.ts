@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { rows, rpcValue } from '@/lib/db'
-import { cardAuth, memberCookie, walletCard } from '@/lib/public'
+import { cardAuth, legacyMemberCookie, memberCookie, walletCard } from '@/lib/public'
 
 import { mailEnabled } from '@/lib/mailer'
 import { sendEmailChange } from '@/lib/members'
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
     rows('select kind,before_count,after_count,occurred_at,spend_cents from fidelia.movements where card_id=$1 and shop_id=$2 order by version', [card.id, card.shop_id]),
     rows('select channel,allowed,wording,at from fidelia.consent_log where card_id=$1 and shop_id=$2 order by at', [card.id, card.shop_id]),
   ])
-  return Response.json({ commerce: card.shop.name, prenom: card.first_name, nom: card.last_name, email: card.email, telephone: card.phone, anniversaire: card.birth_month ? card.birth_day + '/' + card.birth_month : null, achats: card.count, creation: card.created_at, passages: moves, accords: consent }, { headers: { 'Content-Disposition': 'attachment; filename="mon-export-fidelia.json"', 'Cache-Control': 'private, no-store' } })
+  return Response.json({ commerce: card.shop.name, prenom: card.first_name, nom: card.last_name, email: card.email, telephone: card.phone, anniversaire: card.birth_month ? card.birth_day + '/' + card.birth_month : null, achats: card.count, creation: card.created_at, passages: moves, accords: consent }, { headers: { 'Content-Disposition': 'attachment; filename="mon-export-rudia.json"', 'Cache-Control': 'private, no-store' } })
 }
 export async function POST(request: NextRequest) {
   if (request.headers.get('sec-fetch-site') === 'cross-site') return new Response(null, { status: 403 })
@@ -50,5 +50,6 @@ export async function POST(request: NextRequest) {
   if (!deleting) return redirect('ok')
   const response = NextResponse.redirect(new URL('/carte/supprimee', request.url), 303)
   response.cookies.delete(memberCookie(id.data))
+  response.cookies.delete(legacyMemberCookie(id.data))
   return response
 }

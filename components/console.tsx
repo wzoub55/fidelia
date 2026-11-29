@@ -50,10 +50,10 @@ export function Console({ hasSession }: { hasSession: boolean }) {
   const role = access.find(item => item.shop.id === shop?.id)
   const load = useCallback(async (id?: string) => {
     try {
-      const reply = await request('bootstrap', { shop: id ?? sessionStorage.getItem('fidelia-shop') ?? undefined })
+      const reply = await request('bootstrap', { shop: id ?? sessionStorage.getItem('rudia-shop') ?? undefined })
       setState(reply.state); setAccess(reply.access ?? []); setDashboard(reply.dashboard)
       setFlags(reply.dashboard?.features ?? reply.features)
-      if (reply.dashboard) sessionStorage.setItem('fidelia-shop', reply.dashboard.shop.id)
+      if (reply.dashboard) sessionStorage.setItem('rudia-shop', reply.dashboard.shop.id)
       if (reply.state === 'choose') setModal('shop')
       if (reply.state === 'admin') setView('admin')
     } catch (cause) { setState('error'); setError(message(cause)) }
@@ -103,7 +103,13 @@ export function Console({ hasSession }: { hasSession: boolean }) {
   }
   function displayCard(card: Card, movements: Movement[], id: string) {
     setModal(undefined); setSelected(card); setHistory(movements); setNotice(''); setSpend(''); setCompleted(false)
-    const saved = sessionStorage.getItem('fidelia-op-' + id + '-' + card.id)
+    const key = 'rudia-op-' + id + '-' + card.id
+    const legacyKey = 'fidelia-op-' + id + '-' + card.id
+    const saved = sessionStorage.getItem(key) ?? sessionStorage.getItem(legacyKey)
+    if (saved) {
+      sessionStorage.setItem(key, saved)
+      sessionStorage.removeItem(legacyKey)
+    }
     pending.current = saved ? JSON.parse(saved) : null
     setUnresolved(Boolean(saved))
   }
@@ -141,7 +147,7 @@ export function Console({ hasSession }: { hasSession: boolean }) {
   }
   async function operate(kind: string, amount?: number, reason?: string, replay = false) {
     if (!shop || !selected || inFlight.current) return
-    const keyName = 'fidelia-op-' + shop.id + '-' + selected.id
+    const keyName = 'rudia-op-' + shop.id + '-' + selected.id
     const saved = sessionStorage.getItem(keyName)
     const previous = pending.current ?? (saved ? JSON.parse(saved) : null)
     if (previous && !replay && (previous.version !== selected.version || previous.kind !== kind || previous.amount !== amount || previous.reason !== reason)) {
@@ -187,7 +193,7 @@ export function Console({ hasSession }: { hasSession: boolean }) {
     } catch (cause) { setError(message(cause)) } finally { setBusy(false) }
   }
   async function logout() {
-    try { await request('logout'); for (const key of Object.keys(sessionStorage)) if (key.startsWith('fidelia-')) sessionStorage.removeItem(key); setDashboard(undefined); setModal(undefined); go('caisse'); await load() }
+    try { await request('logout'); for (const key of Object.keys(sessionStorage)) if (/^(rudia-|fidelia-op-)/.test(key)) sessionStorage.removeItem(key); setDashboard(undefined); setModal(undefined); go('caisse'); await load() }
     catch (cause) { setError(message(cause)) }
   }
 
@@ -206,7 +212,7 @@ export function Console({ hasSession }: { hasSession: boolean }) {
   async function leave() {
     if (!shop || busy || !window.confirm('Quitter « ' + shop.name + ' » ? Vous perdrez l’accès à cet établissement.')) return
     setBusy(true); setError('')
-    try { await request('team-leave', { shop: shop.id }); sessionStorage.removeItem('fidelia-shop'); setModal(undefined); setDashboard(undefined); go('caisse'); await load() }
+    try { await request('team-leave', { shop: shop.id }); sessionStorage.removeItem('rudia-shop'); setModal(undefined); setDashboard(undefined); go('caisse'); await load() }
     catch (cause) { setError(message(cause)) } finally { setBusy(false) }
   }
   const errorText = error && <div role="alert" className="form-error">{error}</div>
@@ -232,7 +238,7 @@ export function Console({ hasSession }: { hasSession: boolean }) {
           {cards.length ? <div className="clients-table"><div className="clients-head"><span>Client</span><span>Code carte</span><span>Progression</span><span /></div>{cards.map(card => <button className="client-row" key={card.id} onClick={() => void openCard(card.id)}><span className="person"><b className="avatar">{initials(card.first_name, card.last_name)}</b><span><strong>{card.first_name} {card.last_name}</strong><small>{hasEmail(card.email) ? card.email : 'Sans e-mail'}</small></span></span><span className="code">{card.code}</span><span className={card.count === card.program.threshold ? 'pill available' : 'pill'}>{card.count}/{card.program.threshold}</span><ChevronRight size={17} /></button>)}</div> : <Empty icon={UsersRound} title={query || filter !== 'all' ? 'Aucun résultat' : 'Aucun client à afficher'} text={query ? 'Essayez un autre nom ou le code de la carte.' : 'Les cartes apparaîtront après les premières inscriptions.'} />}{results && <div className="staff-pagination"><span>{results.total} client{results.total === 1 ? '' : 's'}</span><button className="btn outline small-btn" disabled={page === 0} onClick={() => setPage(page - 1)}>Précédent</button><button className="btn outline small-btn" disabled={(page + 1) * memberPageSize >= results.total} onClick={() => setPage(page + 1)}>Suivant</button></div>}</section></>}
         {view === 'activite' && <ActivityView dashboard={dashboard} manager={isManager} managedShops={managedShops} onInsights={insights => setDashboard(current => current && { ...current, insights })} onClients={next => { go('clients'); setFilter(next) }} onCampaign={() => go('campagnes')} onOpenShop={id => { go('activite'); void load(id) }} />}
         {view === 'plus' && <><div className="page-heading"><div><h1>Plus<span>.</span></h1><p>Gérez votre espace commerçant.</p></div></div><section className="panel more-list">{nav(settings)}<button onClick={() => show('shop')}><Store size={20} /> Mon établissement <ChevronRight size={18} /></button><button onClick={() => show('help')}><CircleHelp size={20} /> Aide <ChevronRight size={18} /></button></section></>}
-        {extra.some(item => item.id === view) && <Manage key={view + (shop?.id ?? '')} view={view} dashboard={dashboard} onRefresh={() => void load(shop?.id)} onClosed={() => { sessionStorage.removeItem('fidelia-shop'); setDashboard(undefined); go('caisse'); void load() }} onLogin={() => show('login')} />}
+        {extra.some(item => item.id === view) && <Manage key={view + (shop?.id ?? '')} view={view} dashboard={dashboard} onRefresh={() => void load(shop?.id)} onClosed={() => { sessionStorage.removeItem('rudia-shop'); setDashboard(undefined); go('caisse'); void load() }} onLogin={() => show('login')} />}
       </main>
     </div>
     <nav className="mobile-nav" aria-label="Navigation mobile">{[...core.slice(0, 2), { id: 'scan', name: 'Scanner', icon: ScanLine } as const, ...core.slice(2), { id: 'plus', name: 'Plus', icon: Menu } as const].map(({ id, name, icon: Icon }) => id === 'scan'
@@ -258,16 +264,16 @@ export function Console({ hasSession }: { hasSession: boolean }) {
 
 /** Démarrage du commerce : une étape à la fois, avec progression, explication et action directe. */
 function Launchpad({ dashboard, go, scan }: { dashboard: Dashboard; go: (view: View) => void; scan: () => void }) {
-  const key = 'fidelia-launch-' + dashboard.shop.id
+  const key = 'rudia-launch-' + dashboard.shop.id
   const [state, setState] = useState<'open' | 'folded' | 'hidden'>('hidden')
   const [poster, setPoster] = useState(false)
   const [focus, setFocus] = useState<number>()
-  useEffect(() => { try { setState((localStorage.getItem(key) as 'folded' | 'hidden' | null) ?? 'open'); setPoster(localStorage.getItem('fidelia-checklist-' + dashboard.shop.id + '-poster') === 'on') } catch { setState('open') } }, [key, dashboard.shop.id])
+  useEffect(() => { try { setState((localStorage.getItem(key) as 'folded' | 'hidden' | null) ?? 'open'); setPoster(localStorage.getItem('rudia-checklist-' + dashboard.shop.id + '-poster') === 'on') } catch { setState('open') } }, [key, dashboard.shop.id])
   const remember = (value: 'open' | 'folded' | 'hidden') => { setState(value); try { localStorage.setItem(key, value) } catch { /* stockage indisponible */ } }
   const { shop, members, movement } = dashboard
   const steps = [
     { icon: Palette, title: 'Personnalisez votre carte', text: 'Ajoutez votre logo et votre couleur : vos clients reconnaissent votre enseigne dans leur Wallet.', done: Boolean(shop.logo), cta: 'Personnaliser', action: () => go('programme') },
-    { icon: QrCode, title: 'Affichez le QR au comptoir', text: 'Imprimez l’affichette A5 et posez-la près de la caisse : c’est elle qui déclenche les inscriptions.', done: poster, cta: 'Imprimer l’affiche', action: () => { try { localStorage.setItem('fidelia-checklist-' + shop.id + '-poster', 'on') } catch { /* stockage indisponible */ } setPoster(true); window.open('/affiche/' + shop.slug, '_blank') } },
+    { icon: QrCode, title: 'Affichez le QR au comptoir', text: 'Imprimez l’affichette A5 et posez-la près de la caisse : c’est elle qui déclenche les inscriptions.', done: poster, cta: 'Imprimer l’affiche', action: () => { try { localStorage.setItem('rudia-checklist-' + shop.id + '-poster', 'on') } catch { /* stockage indisponible */ } setPoster(true); window.open('/affiche/' + shop.slug, '_blank') } },
     { icon: UserPlus, title: 'Inscrivez un premier client', text: 'Faites le test vous-même : scannez le QR avec votre téléphone, la carte est prête en 15 secondes.', done: members.length > 0, cta: 'Ouvrir l’inscription', action: () => window.open('/inscription/' + shop.slug, '_blank') },
     { icon: Stamp, title: 'Validez un premier passage', text: 'Scannez la carte du client puis touchez « Valider le passage » : le tampon s’ajoute instantanément.', done: movement.some(item => item.kind === 'purchase'), cta: 'Scanner une carte', action: scan },
     { icon: Rocket, title: 'Activez un accélérateur', text: 'Avis Google, heures bonus ou parrainage : choisissez ce qui fera revenir vos clients plus souvent.', done: Boolean(shop.review_url) || (shop.happy_hours ?? []).length > 0, cta: 'Choisir', action: () => go('croissance') },
