@@ -14,8 +14,13 @@ workflows:
         script: |
           set -euo pipefail
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$CM_BUILD_DIR/ios-build" CODE_SIGNING_ALLOWED=NO build
-          mkdir -p "$CM_BUILD_DIR/release"
-          ditto -c -k --keepParent "$CM_BUILD_DIR/ios-build/Build/Products/Debug-iphonesimulator/App.app" "$CM_BUILD_DIR/release/Rudia-simulateur.zip"
+          mkdir -p release
+          ditto -c -k --keepParent "$CM_BUILD_DIR/ios-build/Build/Products/Debug-iphonesimulator/App.app" release/Rudia-simulateur.zip
+      - name: Archiver la version iPhone pour signature
+        script: |
+          set -euo pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$CM_BUILD_DIR/ios-build/Rudia.xcarchive" CODE_SIGNING_ALLOWED=NO archive
+          ditto -c -k --keepParent "$CM_BUILD_DIR/ios-build/Rudia.xcarchive" release/Rudia-iOS-xcarchive.zip
       - name: Capturer le premier écran sur iPhone
         script: |
           set -euo pipefail
@@ -25,7 +30,7 @@ workflows:
           xcrun simctl install "$PHONE" "$CM_BUILD_DIR/ios-build/Build/Products/Debug-iphonesimulator/App.app"
           xcrun simctl launch "$PHONE" fr.yuky.rudia
           sleep 6
-          xcrun simctl io "$PHONE" screenshot "$CM_BUILD_DIR/release/Rudia-iPhone.png"
+          xcrun simctl io "$PHONE" screenshot release/Rudia-iPhone.png
     artifacts:
       - release/*
   rudia-ios-store:
@@ -48,5 +53,5 @@ workflows:
           xcode-project use-profiles
           xcode-project build-ipa --project ios/App/App.xcodeproj --scheme App
     artifacts:
-      - mobile/build/ios/ipa/*.ipa
-      - mobile/build/ios/xcarchive/*.xcarchive
+      - build/ios/ipa/*.ipa
+      - build/ios/xcarchive/*.xcarchive
