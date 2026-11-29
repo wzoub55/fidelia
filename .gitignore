@@ -6,3 +6,6 @@
 /.playwright-cli
 /.claude/settings.local.json
 /22.18
+/playwright-report
+/test-results
+/output/

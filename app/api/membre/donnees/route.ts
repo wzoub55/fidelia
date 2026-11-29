@@ -3,6 +3,9 @@ import { z } from 'zod'
 import { rows, rpcValue } from '@/lib/db'
 import { cardAuth, memberCookie, walletCard } from '@/lib/public'
 
+import { mailEnabled } from '@/lib/mailer'
+import { sendEmailChange } from '@/lib/members'
+
 const idSchema = z.string().uuid()
 export async function GET(request: NextRequest) {
   const id = idSchema.safeParse(request.nextUrl.searchParams.get('id'))
@@ -22,6 +25,21 @@ export async function POST(request: NextRequest) {
   if (!id.success || !(await cardAuth(id.data))) return new Response(null, { status: 401 })
   const deleting = form?.get('action') === 'delete' && form.get('confirm') === 'oui'
   const redirect = (status: string) => NextResponse.redirect(new URL('/carte/' + id.data + '/donnees?etat=' + status, request.url), 303)
+  if (form?.get('action') === 'email') {
+    const email = z.email().max(254).safeParse(String(form.get('email') ?? '').trim().toLowerCase())
+    if (!email.success || !mailEnabled()) return redirect('erreur')
+    const card = await walletCard(id.data)
+    if (!card || card.archived_at || card.shop.suspended || card.email === email.data) return redirect('erreur')
+    const allowed = await rpcValue<boolean>('fidelia_rate', { p_key: 'change-email:' + id.data, p_limit: 3, p_seconds: 3600 })
+    if (!allowed) return redirect('limite')
+    try {
+      const sent = await sendEmailChange(card.shop, card.id, card.email, email.data)
+      return redirect(sent ? 'email' : 'limite')
+    } catch (error) {
+      console.error(error)
+      return redirect('erreur')
+    }
+  }
   const input = z.object({
     first: z.string().trim().min(1).max(70), last: z.string().trim().max(70),
     phone: z.union([z.literal(''), z.string().transform(value => value.replace(/[\s().-]/g, '')).pipe(z.string().regex(/^\+[1-9][0-9]{7,14}$/))]),

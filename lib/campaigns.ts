@@ -4,6 +4,8 @@ import { z } from 'zod'
 import { origin, row, rows, rpc, rpcValue } from './db'
 import { mailEnabled, sendEmail } from './mailer'
 import { emails } from './emails'
+import { shopMailOptions } from './members'
+import { walletAvailability } from './wallet'
 import { parseSmsRates, smsSegments } from './sms'
 
 const campaignSchema = z.object({
@@ -14,10 +16,18 @@ const campaignSchema = z.object({
 export function smsEnabled() {
   return Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_MESSAGING_SERVICE_SID && parseSmsRates(process.env.SMS_RATES ?? '').length)
 }
-const emailable = mailEnabled
+const walletEnabled = () => {
+  const { apple, google } = walletAvailability()
+  return apple || google
+}
+const campaignChannels = async () => ({
+  wallet: walletEnabled(),
+  email: mailEnabled(),
+  sms: smsEnabled() && !(await row<{ free: boolean }>('select fidelia_private.launch_free() as free'))?.free,
+})
 const withdraw = (id: string) => origin() + '/retrait/' + id
 
-export async function campaignAction(actor: string, shop: string, body: Record<string, unknown> & { action: string }) {
+export async function campaignAction(actor: string, shop: string, body: Record<string, unknown> & { action: string }, trusted = false) {
   if (body.action === 'campaign-list') {
     const [campaigns, billing] = await Promise.all([
       rows<{ id: string; subject: string; channel: string; segment: string; created_at: string }>('select id,subject,channel,segment,created_at from fidelia.campaigns where shop_id=$1 order by created_at desc limit 30', [shop]),
@@ -28,12 +38,26 @@ export async function campaignAction(actor: string, shop: string, body: Record<s
       rpc('fidelia_campaign_summary', { p_shop: shop, p_campaigns: ids }),
       rpc('fidelia_campaign_returns', { p_shop: shop, p_campaigns: ids }),
     ]) : [[], []]
-    return { campaigns, breakdown, returns, credits: billing?.sms_credits ?? 0, sms: smsEnabled(), email: emailable(), wallet: true }
+    const scheduled = await rows("select id,input,run_at,state,error from fidelia.scheduled_campaigns where shop_id=$1 and (state in ('pending','running') or run_at>now()-interval '7 days') order by run_at desc limit 20", [shop])
+    return { campaigns, breakdown, returns, scheduled, credits: billing?.sms_credits ?? 0, ...await campaignChannels() }
+  }
+  if (body.action === 'campaign-cancel') {
+    await rows("update fidelia.scheduled_campaigns set state='canceled' where id=$1 and shop_id=$2 and state='pending'", [z.string().uuid().parse(body.id), shop])
+    return { canceled: true }
   }
   if (body.action !== 'campaign-quote' && body.action !== 'campaign-send') throw new Error('Action inconnue.')
   const input = campaignSchema.parse(body)
   const key = body.action === 'campaign-send' ? z.string().uuid().parse(body.key) : undefined
   if (key && await row('select 1 from fidelia.campaigns where id=$1 and shop_id=$2', [key, shop])) return { queued: true }
+  if (!(await campaignChannels())[input.channel]) throw new Error('Campagne indisponible : ce canal est désactivé.')
+  // Envoi programmé : les destinataires sont recalculés au moment de l’envoi (accords et désinscriptions à jour).
+  if (key && !trusted && body.at) {
+    const at = new Date(z.string().parse(body.at))
+    if (!(at.getTime() > Date.now() + 5 * 60000) || at.getTime() > Date.now() + 60 * 86400000) throw new Error('Campagne : choisissez une date entre 5 minutes et 60 jours.')
+    if (input.channel === 'sms') throw new Error('Campagne SMS : seul l’envoi immédiat avec devis est disponible.')
+    await rows('insert into fidelia.scheduled_campaigns(id,shop_id,actor,input,run_at) values($1,$2,$3,$4,$5) on conflict do nothing', [key, shop, actor, JSON.stringify(input), at.toISOString()])
+    return { scheduled: true, at: at.toISOString() }
+  }
   if (input.channel === 'wallet') {
     const targets = await rpc('fidelia_wallet_targets', { p_shop: shop, p_segment: input.segment, p_days: input.days })
     if (!key) return { count: targets.length, credits: 0, zones: {}, skipped: 0, sample: input.message, signature: 'wallet' }
@@ -66,8 +90,7 @@ export async function campaignAction(actor: string, shop: string, body: Record<s
   const credits = recipients.reduce((total, item) => total + item.credits, 0)
   const signature = createHash('sha256').update(JSON.stringify([input, sample, recipients.map(item => [item.card, item.credits]), skipped])).digest('hex')
   if (!key) return { count: recipients.length, credits, zones, skipped, sample, signature }
-  if (signature !== body.signature) throw new Error('Campagne actualisée. Recalculez le devis.')
-  if (input.channel === 'sms' ? !smsEnabled() : !emailable()) throw new Error('Campagne indisponible : prestataire non configuré.')
+  if (!trusted && signature !== body.signature) throw new Error('Campagne actualisée. Recalculez le devis.')
   await rpc('fidelia_queue', { p_id: key, p_actor: actor, p_shop: shop, p_channel: input.channel, p_segment: input.segment, p_days: input.days, p_subject: input.subject, p_message: input.message, p_recipients: recipients })
   return { queued: true }
 }
@@ -115,9 +138,14 @@ export async function runCampaignJobs() {
         // Le lien de retrait figure dans le pied de l’e-mail et dans l’en-tête de désinscription en un clic.
         const text = body.replace(/\n\nRetrait : \S+\s*$/, '')
         const mail = emails.campaign({ id: delivery.shop_id, name: campaign.name, color: campaign.color }, campaign.subject, text, withdraw(delivery.id))
-        const id = await sendEmail(card.email, mail, 'campaign-' + delivery.id, origin() + '/api/membre/retrait/' + delivery.id)
+        const id = await sendEmail(card.email, mail, 'campaign-' + delivery.id, { ...(await shopMailOptions(delivery.shop_id)), unsubscribe: origin() + '/api/membre/retrait/' + delivery.id })
         await deliveryStatus(delivery.id, id, 'accepted')
-      } catch { await deliveryStatus(delivery.id, null, 'uncertain', { retry: true }) }
+      } catch (error) {
+        // Refus définitif du serveur SMTP (5xx) : adresse invalide, exclue des prochains envois.
+        const code = (error as { responseCode?: number }).responseCode
+        if (code && code >= 550) await deliveryStatus(delivery.id, null, 'failed', { exclusion: 'Adresse e-mail invalide' })
+        else await deliveryStatus(delivery.id, null, 'uncertain', { retry: true })
+      }
     }
     return true
   }))
@@ -133,4 +161,30 @@ export async function reconcileSms(id: string, sid: string) {
   else if (['failed', 'undelivered', 'canceled'].includes(current.status)) {
     await deliveryStatus(id, sid, 'failed', { refund: current.price !== null && Number(current.price) === 0 })
   } else await deliveryStatus(id, sid, 'accepted')
+}
+
+/** Lance les campagnes programmées arrivées à échéance. */
+export async function runScheduledCampaigns() {
+  const due = await rows<{ id: string; shop_id: string; actor: string; lease: string; input: Record<string, unknown> }>(`update fidelia.scheduled_campaigns set state='running',lease=gen_random_uuid(),lease_until=now()+interval '5 minutes'
+    where id in (select id from fidelia.scheduled_campaigns where run_at<=now()
+      and (state='pending' or (state='running' and lease_until<=now())) order by run_at limit 5 for update skip locked)
+    returning id,shop_id,actor,lease,input`)
+  for (const item of due) {
+    let errorText: string | null = null
+    try {
+      await campaignAction(item.actor, item.shop_id, { ...item.input, action: 'campaign-send', key: item.id }, true)
+    } catch (error) {
+      errorText = error instanceof Error ? error.message.slice(0, 200) : 'Échec'
+    }
+    await rows(`with finished as (
+      update fidelia.scheduled_campaigns set state=$3,error=$4,lease=null,lease_until=null
+      where id=$1 and lease=$2 returning shop_id
+    ) insert into fidelia.notices(shop_id,kind,title,body,link)
+      select shop_id,'campaign',$5,$6,'/?vue=campagnes' from finished`, [
+      item.id, item.lease, errorText === null ? 'done' : 'failed', errorText,
+      errorText === null ? 'Campagne programmée mise en file' : 'Campagne programmée non envoyée',
+      errorText ?? String(item.input.subject ?? ''),
+    ])
+  }
+  return due.length
 }

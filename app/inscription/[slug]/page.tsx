@@ -1,7 +1,9 @@
+import Image from 'next/image'
 import { notFound } from 'next/navigation'
 import type { CSSProperties } from 'react'
 import { ChevronRight, Gift, KeyRound, ShieldCheck, Sparkles, Store } from 'lucide-react'
 import { publicShop } from '@/lib/public'
+import { features } from '@/lib/features'
 import { PublicLayout } from '@/components/public-layout'
 export const dynamic = 'force-dynamic'
 
@@ -11,19 +13,20 @@ export default async function Enroll({ params, searchParams }: { params: Promise
   const { mode, error, parrain, expire } = await searchParams
   const shop = await publicShop(slug)
   if (!shop) notFound()
+  const flags = await features()
   const recover = mode === 'recuperer'
   const ref = parrain && /^[a-z0-9]{8}$/.test(parrain) ? parrain : ''
   const { threshold, purchase, reward } = shop.program
   return <PublicLayout><section className="panel public-panel enroll">
     <div className="shop-hero" style={{ '--card-color': shop.color } as CSSProperties}>
-      <div className="shop-hero-brand">{shop.logo ? <img src={shop.logo} alt="" width="44" height="44" /> : <span><Store size={22} /></span>}<strong>{shop.name}</strong></div>
+      <div className="shop-hero-brand">{shop.logo ? <Image unoptimized src={shop.logo} alt="" width="44" height="44" /> : <span><Store size={22} /></span>}<strong>{shop.name}</strong></div>
       {recover ? <><h1>Retrouver ma carte</h1><p>Recevez un lien temporaire par e-mail pour ouvrir votre carte sur ce téléphone.</p></>
         : <><p className="hero-kicker">Carte de fidélité</p><h1>{reward}</h1><p>après {threshold} {threshold > 1 ? 'achats payés' : 'achat payé'} · {purchase.toLowerCase()}</p></>}
       {!recover && (shop.welcome_stamps > 0 || ref) && <div className="hero-badges">{shop.welcome_stamps > 0 && <span><Sparkles size={14} /> {shop.welcome_stamps} tampon{shop.welcome_stamps > 1 ? 's' : ''} offert{shop.welcome_stamps > 1 ? 's' : ''} à l’inscription</span>}{ref && <span><Gift size={14} /> Invitation d’un proche</span>}</div>}
     </div>
     {expire && recover && <p className="toast" role="status">Pour protéger votre carte, son accès sur cet appareil a expiré. Recevez un nouveau lien par e-mail.</p>}
-    {error && <p className="form-error" role="alert">{error === 'service' ? 'Le service est momentanément indisponible.' : error === 'busy' ? 'Beaucoup d’inscriptions en ce moment. Réessayez dans quelques minutes.' : 'Vérifiez les champs du formulaire. Le téléphone est requis pour accepter les SMS.'}</p>}
-    <form className="stack enroll-form" method="post" action="/api/membre/demande">
+    {error && <p className="form-error" role="alert">{error === 'service' ? 'Le service est momentanément indisponible.' : error === 'busy' ? 'Beaucoup d’inscriptions en ce moment. Réessayez dans quelques minutes.' : error === 'full' ? 'Ce commerce n’accepte plus de nouvelles cartes pour le moment. Demandez-lui au comptoir.' : 'Vérifiez les champs du formulaire. Le téléphone est requis pour accepter les SMS.'}</p>}
+    {recover && !flags.email ? <p className="muted">La récupération par e-mail est indisponible. Contactez le commerce.</p> : <form className="stack enroll-form" method="post" action="/api/membre/demande">
       <input type="hidden" name="slug" value={slug} /><input type="hidden" name="mode" value={recover ? 'recover' : 'enroll'} /><input type="hidden" name="ref" value={ref} /><input type="hidden" name="t" value={Date.now()} />
       <label className="hp" aria-hidden="true">Site web<input name="website" tabIndex={-1} autoComplete="off" /></label>
       {!recover && <label>Prénom<input name="first" autoComplete="given-name" maxLength={70} required enterKeyHint="next" /></label>}
@@ -37,15 +40,15 @@ export default async function Enroll({ params, searchParams }: { params: Promise
           {shop.birthday_stamps > 0 && <small className="muted">Le jour J, {shop.birthday_stamps} tampon{shop.birthday_stamps > 1 ? 's' : ''} offert{shop.birthday_stamps > 1 ? 's' : ''}. L’année n’est pas demandée.</small>}
         </div></details>
         <div className="switch-list">
-          <label className="switch-row"><span><strong>Offres par e-mail</strong><small>Promotions et nouveautés de {shop.name}</small></span><input type="checkbox" name="offersEmail" role="switch" /></label>
-          <label className="switch-row"><span><strong>Offres par SMS</strong><small>Téléphone requis</small></span><input type="checkbox" name="offersSms" role="switch" /></label>
+          {flags.email && <label className="switch-row"><span><strong>Offres par e-mail</strong><small>Promotions et nouveautés de {shop.name}</small></span><input type="checkbox" name="offersEmail" role="switch" /></label>}
+          {flags.sms && <label className="switch-row"><span><strong>Offres par SMS</strong><small>Téléphone requis</small></span><input type="checkbox" name="offersSms" role="switch" /></label>}
         </div>
         <p className="fine-print"><ShieldCheck size={14} /><span>Vos coordonnées servent à gérer et retrouver votre carte. Une fois la carte dans votre Wallet, {shop.name} peut y afficher un message (au plus un par jour), désactivable dans « Mes préférences ». <a href={'/confidentialite/' + slug}>En savoir plus</a></span></p>
       </>}
       <div className="sticky-cta"><button className="btn primary">{recover ? 'Recevoir un lien' : 'Créer ma carte'}</button></div>
-    </form>
+    </form>}
     <nav className="link-list" aria-label="Autres actions">
-      <a href={'/inscription/' + slug + (recover ? '' : '?mode=recuperer')}>{recover ? <><Sparkles size={17} /> Créer une carte</> : <><KeyRound size={17} /> J’ai déjà une carte</>}<ChevronRight size={16} /></a>
+      {(recover || flags.email) && <a href={'/inscription/' + slug + (recover ? '' : '?mode=recuperer')}>{recover ? <><Sparkles size={17} /> Créer une carte</> : <><KeyRound size={17} /> J’ai déjà une carte</>}<ChevronRight size={16} /></a>}
       <a href={'/quartier/' + slug}><Store size={17} /> Commerces partenaires<ChevronRight size={16} /></a>
     </nav>
   </section></PublicLayout>

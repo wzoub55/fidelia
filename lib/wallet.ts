@@ -49,6 +49,16 @@ export async function logoArt(name: string, color: string, logo?: string | null,
   }
   return sharp(source).resize(size, size).png().toBuffer()
 }
+function shopProfileFields({ shop }: WalletCard) {
+  return [
+    { id: 'address', header: 'Adresse', body: shop.address },
+    { id: 'hours', header: 'Horaires', body: shop.hours },
+    { id: 'phone', header: 'Téléphone', body: shop.phone },
+    { id: 'website', header: 'Site internet', body: shop.website },
+    { id: 'instagram', header: 'Instagram', body: shop.instagram ? 'https://instagram.com/' + encodeURIComponent(shop.instagram) : null },
+  ].flatMap(field => field.body ? [{ ...field, body: field.body }] : [])
+}
+
 export async function applePass(card: WalletCard) {
   const [icon, retina, strip, logo] = await Promise.all([
     logoArt(card.shop.name, card.shop.color, card.shop.logo, 29), logoArt(card.shop.name, card.shop.color, card.shop.logo, 58),
@@ -72,6 +82,7 @@ export async function applePass(card: WalletCard) {
   // Sans message, le champ n’a pas de changeMessage : l’expiration d’un message (7 jours) ne notifie pas le client.
   pass.backFields.push(card.wallet_message ? { key: 'news', label: 'Message de ' + card.shop.name, value: card.wallet_message, changeMessage: '%@' } : { key: 'news', label: 'Message de ' + card.shop.name, value: 'Les nouvelles de ' + card.shop.name + ' s’afficheront ici.' })
   pass.backFields.push({ key: 'progress', label: 'Progression et récompense', value: progressText(card) + ' · ' + card.program.reward }, { key: 'purchase', label: 'Achat éligible', value: card.program.purchase })
+  for (const field of shopProfileFields(card)) pass.backFields.push({ key: field.id, label: field.header, value: field.body })
   if (card.shop.referral_stamps > 0) pass.backFields.push({ key: 'referral', label: 'Parrainez un proche', value: 'Vous gagnez ' + card.shop.referral_stamps + ' tampon(s) à son premier achat : ' + referralLink(card) })
   if (card.shop.review_url) pass.backFields.push({ key: 'review', label: 'Votre avis compte', value: card.shop.review_url })
   if (card.partners.length) pass.backFields.push({ key: 'partners', label: 'Offres des commerces partenaires', value: card.partners.map(item => item.name + (item.offer ? ' : ' + item.offer : '')).join('\n') })
@@ -170,10 +181,13 @@ export async function syncGoogle(card: WalletCard, create = false) {
     loyaltyPoints: { label: 'Achats', balance: { string: card.count + '/' + card.program.threshold } },
     heroImage: googleImage(base + '/' + card.program.id + '?count=' + card.count + '&brand=' + card.wallet_tag, 'Progression'),
     textModulesData: [{ id: 'reward', header: progressText(card), body: card.program.reward }, { id: 'purchase', header: 'Achat éligible', body: card.program.purchase },
+      ...shopProfileFields(card).filter(field => field.id !== 'website' && field.id !== 'instagram'),
       ...card.partners.filter(item => item.offer).slice(0, 3).map((item, index) => ({ id: 'partner' + index, header: 'Partenaire · ' + item.name, body: item.offer }))],
     linksModuleData: { uris: [
       ...(card.shop.referral_stamps > 0 ? [{ id: 'referral', uri: referralLink(card), description: 'Parrainer un proche' }] : []),
       ...(card.shop.review_url ? [{ id: 'review', uri: card.shop.review_url, description: 'Laisser un avis' }] : []),
+      ...(card.shop.website ? [{ id: 'website', uri: card.shop.website, description: 'Site internet' }] : []),
+      ...(card.shop.instagram ? [{ id: 'instagram', uri: 'https://instagram.com/' + encodeURIComponent(card.shop.instagram), description: 'Instagram' }] : []),
       ...(card.shop.booking_url ? [{ id: 'booking', uri: card.shop.booking_url, description: 'Réserver ou commander' }] : []),
     ] },
     // Google limite les notifications ; un nouvel identifiant de message déclenche l’alerte.

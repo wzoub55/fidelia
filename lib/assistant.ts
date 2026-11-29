@@ -6,7 +6,7 @@ import Anthropic from '@anthropic-ai/sdk'
 const model = 'claude-opus-5-5'
 export const assistantEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY)
 
-const system = `Tu es l’assistant marketing de Fidélia, une application de carte de fidélité pour commerces de proximité en France.
+const system = `Tu es l’assistant marketing de Rudia, une application de carte de fidélité pour commerces de proximité en France.
 Tu écris en français, avec un ton chaleureux, simple et local, sans jargon ni promesse exagérée.
 Les messages respectent la prospection commerciale CNIL : ils identifient le commerce et ne créent pas de fausse urgence.
 Réponds uniquement avec le texte demandé, sans préambule ni guillemets.`
@@ -40,10 +40,10 @@ export async function draftCampaign(shop: ShopContext, goal: string, channel: 'e
 Programme : après ${shop.threshold} achats, ${shop.reward}.${shop.booking ? ' Lien de réservation disponible.' : ''}
 Audience : ${audience}. Canal : ${channel}.
 Objectif du commerçant : ${goal}
-Rédige le message (${limit}). N’ajoute ni lien ni mention de désinscription : Fidélia les ajoute automatiquement.`, 1000)
+Rédige le message (${limit}). N’ajoute ni lien ni mention de désinscription : Rudia les ajoute automatiquement.`, 1000)
 }
 export async function monthlyReport(shop: ShopContext, stats: Record<string, unknown>) {
   return ask(`Voici les indicateurs anonymisés du commerce ${shop.name}${shop.category ? ' (' + shop.category + ')' : ''}, programme « ${shop.threshold} achats → ${shop.reward} ».
 ${JSON.stringify(stats)}
-Les montants sont en centimes d’euro. Écris un bilan pour le gérant : 1) ce qui va bien, 2) le point à surveiller, 3) trois actions concrètes à faire cette semaine dans Fidélia (relance Wallet, heures bonus, parrainage, partenaires, avis Google…). 150 mots maximum, en puces.`)
+Les montants sont en centimes d’euro. Écris un bilan pour le gérant : 1) ce qui va bien, 2) le point à surveiller, 3) trois actions concrètes à faire cette semaine dans Rudia (relance Wallet, heures bonus, parrainage, partenaires, avis Google…). 150 mots maximum, en puces.`)
 }

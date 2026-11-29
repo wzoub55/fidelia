@@ -1,27 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
-import { origin, rpcValue } from '@/lib/db'
-import { hash, memberCookie, memberCookieOptions, publicShop, rule, signMember } from '@/lib/public'
-import { sendEmail } from '@/lib/mailer'
-import { emails } from '@/lib/emails'
+import { rpcValue } from '@/lib/db'
+import { memberCookie, memberCookieOptions, publicShop, signMember } from '@/lib/public'
+import { sendRecovery, sendWelcome } from '@/lib/members'
 
 const optional = (value: FormDataEntryValue | null) => typeof value === 'string' ? value.trim() : ''
-// Plafond en mémoire : 10 demandes par adresse IP et par quart d’heure (par instance du serveur).
-const recent = new Map<string, number[]>()
-function limited(ip: string) {
-  const now = Date.now()
-  const list = (recent.get(ip) ?? []).filter(at => now - at < 900000)
-  list.push(now); recent.set(ip, list)
-  if (recent.size > 5000) recent.clear()
-  return list.length > 10
-}
-/** Lien e-mail à usage unique (20 min) : il vérifie l’adresse et ouvre la carte sur n’importe quel appareil. */
-async function memberLink(shop: string, email: string) {
-  const token = randomBytes(32).toString('base64url')
-  const sent = await rpcValue<boolean>('fidelia_member_request', { p_shop: shop, p_email: email, p_hash: hash(token), p_enrollment: null })
-  return sent ? { link: origin() + '/carte/verification?token=' + token, key: 'member-' + hash(token) } : null
-}
 export async function POST(request: NextRequest) {
   const form = await request.formData().catch(() => null)
   const slug = z.string().regex(/^[a-z0-9-]{2,80}$/).safeParse(form?.get('slug'))
@@ -44,29 +27,29 @@ export async function POST(request: NextRequest) {
   // Anti-robots : champ piège invisible, délai minimal de saisie et plafond par adresse IP.
   const elapsed = Date.now() - Number(form.get('t'))
   const ip = (request.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'local'
-  if (optional(form.get('website')) || !(elapsed > 1500) || limited(ip)) return redirect('/carte/e-mail')
+  if (optional(form.get('website')) || !(elapsed > 1500)) return redirect('/carte/e-mail')
   try {
     const shop = await publicShop(slug.data)
     if (!shop) return new NextResponse('Établissement introuvable', { status: 404 })
     if (!process.env.MEMBER_SIGNING_SECRET) return redirect(back + 'error=service')
-    const brand = { id: shop.id, name: shop.name, color: shop.color }
+    // Plafond partagé : 10 demandes par adresse IP et par quart d’heure.
+    if (!(await rpcValue<boolean>('fidelia_rate', { p_key: 'enroll:' + ip, p_limit: 10, p_seconds: 900 }))) return redirect('/carte/e-mail')
     if (enrollment?.data) {
       // Carte immédiate : le client l’ajoute à son Wallet devant le comptoir. L’e-mail confirme l’adresse ensuite.
       const id = await rpcValue<string>('fidelia_enroll', { p_shop: shop.id, p_email: address.data, p_enrollment: enrollment.data })
       if (id) {
-        const link = await memberLink(shop.id, address.data)
-        if (link) await sendEmail(address.data, emails.welcome(brand, enrollment.data.first, rule(shop.program), link.link, shop.welcome_stamps), link.key).catch(error => console.error(error))
+        await sendWelcome(shop, address.data, enrollment.data.first).catch(error => console.error(error))
         const response = redirect('/carte/' + id + '?bienvenue=1')
         response.cookies.set(memberCookie(id), await signMember(id, 'card', '180d'), memberCookieOptions(request))
         return response
       }
     }
     // Adresse déjà inscrite ou récupération : on n’indique jamais si une carte existe.
-    const link = await memberLink(shop.id, address.data)
-    if (link) await sendEmail(address.data, emails.recovery(brand, link.link), link.key).catch(error => console.error(error))
+    await sendRecovery(shop, address.data).catch(error => console.error(error))
     return redirect('/carte/e-mail')
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('Inscriptions temporairement')) return redirect(back + 'error=busy')
+    if (error instanceof Error && error.message.startsWith('Abonnement requis')) return redirect(back + 'error=full')
     return redirect(back + 'error=service')
   }
 }

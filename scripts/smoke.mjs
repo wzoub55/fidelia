@@ -173,13 +173,45 @@ try {
   assert.notEqual((await card(ghost)).archived_at, null)
   ok('Message Wallet expiré sans notification, carte jamais confirmée purgée après 30 jours')
 
-  const free = await one('select fidelia_private.billing_allows($1,$2) as allowed', [other, 'campaign'])
-  assert.equal(free.allowed, false)
-  ok('Formule gratuite : campagnes réservées aux abonnés')
+  const allowed = async action => (await one('select fidelia_private.billing_allows($1,$2) as allowed', [other, action])).allowed
+  await q("update fidelia.shops set billing_required=true,free_members=0 where id=$1", [other])
+  await q("update fidelia.settings set value='false'::jsonb where key='launch_free'")
+  assert.equal(await allowed('campaign'), false)
+  assert.equal(await allowed('member'), false)
+  await q("update fidelia.settings set value='true'::jsonb where key='launch_free'")
+  assert.equal(await allowed('campaign'), true)
+  assert.equal(await allowed('member'), true)
+  ok('Lancement gratuit : plafond de membres et verrou de campagne désactivés')
 
   assert.equal((await one('select fidelia.fidelia_privacy($1,null,null,null,true) as done', [third])).done, true)
   assert.equal((await card(third)).first_name, 'Membre')
   ok('Suppression RGPD : carte anonymisée')
+  assert.equal((await one("select count(*) as n from fidelia.notices where shop_id=$1 and kind='reward'", [shop])).n, 1)
+  ok('Notification de récompense enregistrée lors de la remise')
+
+  await q('update fidelia.shops set min_interval_minutes=30 where id=$1', [shop])
+  const active = await card(second)
+  await rejects("select fidelia.fidelia_operate($1,$2,$3,$4,'purchase')", [shop, second, randomUUID(), active.version], /Passage déjà validé/)
+  ok('Un deuxième passage avant le délai minimal est refusé')
+
+  const change = randomUUID()
+  const updateEmail = { change_card: second, previous_email: (await card(second)).email }
+  const nextEmail = 'sacha.nouveau@example.invalid'
+  assert.equal((await one('select fidelia.fidelia_member_request($1,$2,$3,$4) as sent', [shop, nextEmail, change, JSON.stringify(updateEmail)])).sent, true)
+  assert.equal((await card(second)).email, updateEmail.previous_email)
+  assert.equal((await one('select fidelia.fidelia_consume_member($1) as id', [change])).id, second)
+  assert.equal((await card(second)).email, nextEmail)
+  assert.equal((await one('select fidelia.fidelia_consume_member($1) as id', [change])).id, null)
+  ok('Changement d’e-mail activé par un lien à usage unique')
+
+  const closed = (await one('select fidelia.fidelia_close_shop($1,$2) as n', [manager, shop])).n
+  assert.ok(closed > 0)
+  assert.equal((await one('select suspended from fidelia.shops where id=$1', [shop])).suspended, true)
+  assert.equal((await one('select count(*) as n from fidelia.staff where shop_id=$1', [shop])).n, 0)
+  assert.ok((await card(second)).archived_at)
+  assert.equal((await one('select suspended from fidelia.shops where id=$1', [other])).suspended, false)
+  ok('Fermeture limitée à l’établissement sélectionné')
+
   console.log('\nTous les scénarios passent. Transaction annulée : aucune donnée conservée.')
 } catch (error) {
   console.error('\n✗ Échec : ' + (error.message ?? error)); process.exitCode = 1

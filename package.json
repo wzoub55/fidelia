@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "lint": "eslint app components lib scripts tests proxy.ts instrumentation.ts",
+    "test:e2e": "playwright test",
+    "db:backup": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/backup.mjs",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
@@ -43,12 +46,18 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@babel/core": "^8.1.4",
+    "@babel/eslint-parser": "^8.1.2",
+    "@babel/plugin-syntax-typescript": "^8.0.3",
+    "@next/eslint-plugin-next": "^16.4.6",
+    "@playwright/test": "^1.65.1",
     "@types/node": "26.6.11",
     "@types/nodemailer": "8.0.2",
     "@types/pg": "8.15.5",
     "@types/qrcode": "1.5.6",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "eslint": "^10.16.0",
     "libpg-query": "18.3.0",
     "typescript": "7.0.2"
   },

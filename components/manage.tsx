@@ -1,14 +1,20 @@
 'use client'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight, Bell, Cake, Check, Clock3, CreditCard, ExternalLink, Gift, KeyRound, Mail, MapPin, QrCode, Rocket, Settings2, Shield, Sparkles, Star, Store, Ticket, UserPlus, UsersRound } from 'lucide-react'
-import { request, message } from './api'
+import { message } from './api'
+import { ProBadge, useManage } from './use-manage'
+import { Automations, Campaigns } from './shop-campaigns'
 import { Empty } from './brand'
 import { PassPreview } from './public-layout'
 import { ShareLink } from './share'
 import type { Dashboard, HappyHour, Shop } from '@/lib/model'
+import { TimezoneSelect } from './staff-access'
+import { ShopProfile } from './shop-profile'
+import { LogoCrop } from './logo-crop'
 import { findTemplate, templates } from '@/lib/templates'
 
 const headings: Record<string, [string, string]> = {
+  profil: ['Profil du commerce', 'Coordonnées, validité des cartes et gestion de l’établissement.'],
   programme: ['Programme', 'Personnalisez la carte de fidélité et la récompense.'],
   croissance: ['Croissance', 'Bonus, parrainage, heures creuses, avis et caisse connectée.'],
   campagnes: ['Campagnes', 'Notifications Wallet gratuites, e-mails, SMS et relances automatiques.'],
@@ -21,31 +27,15 @@ export function TemplateSelect({ onPick }: { onPick?: (id: string) => void }) {
   const groups = [...new Set(templates.map(item => item.category))]
   return <label>Modèle de programme<select name="template" defaultValue="salon" onChange={event => onPick?.(event.target.value)}>{groups.map(group => <optgroup key={group} label={group}>{templates.filter(item => item.category === group).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup>)}</select></label>
 }
-export function Manage({ view, dashboard, onRefresh, onLogin }: { view: string; dashboard?: Dashboard; onRefresh: () => void; onLogin: () => void }) {
+export function Manage({ view, dashboard, onRefresh, onClosed, onLogin }: { view: string; dashboard?: Dashboard; onRefresh: () => void; onClosed: () => void; onLogin: () => void }) {
   const [title, description] = headings[view]
   const shop = dashboard?.shop.id
   return <><div className="page-heading"><div><h1>{title}<span>.</span></h1><p>{description}</p></div>{view === 'programme' && shop && <a className="btn primary" href={'/affiche/' + dashboard.shop.slug} onClick={() => { try { localStorage.setItem('fidelia-checklist-' + dashboard.shop.id + '-poster', 'on') } catch { /* stockage indisponible */ } }}><QrCode size={18} /> Affiche à imprimer</a>}</div>
     {view === 'admin' ? <Admin /> : !shop || !dashboard ? <section className="panel manage-panel"><Empty icon={Settings2} title="Ouvrir votre établissement" text="Connectez-vous pour accéder aux réglages de votre commerce." /><button className="btn primary" onClick={onLogin}>Se connecter <ArrowRight size={15} /></button></section> :
-      view === 'programme' ? <Program dashboard={dashboard} onRefresh={onRefresh} /> : view === 'croissance' ? <Growth dashboard={dashboard} onRefresh={onRefresh} /> : view === 'quartier' ? <Partners shop={dashboard.shop} /> :
-      view === 'equipe' ? <Team shop={shop} me={dashboard.email} /> : view === 'campagnes' ? <><Campaigns dashboard={dashboard} /><Automations dashboard={dashboard} /></> : <Billing shop={shop} />}
+      view === 'profil' ? <ShopProfile shop={dashboard.shop} onRefresh={onRefresh} onClosed={onClosed} /> : view === 'programme' ? <Program dashboard={dashboard} onRefresh={onRefresh} /> : view === 'croissance' ? <Growth dashboard={dashboard} onRefresh={onRefresh} /> : view === 'quartier' ? <Partners shop={dashboard.shop} /> :
+      view === 'equipe' ? <Team shop={shop} me={dashboard.email} /> : view === 'campagnes' ? <><Campaigns dashboard={dashboard} /><Automations dashboard={dashboard} /></> : <Billing dashboard={dashboard} />}
   </>
 }
-function useManage(shop?: string) {
-  const [feedback, setFeedback] = useState<{ error: boolean; text: string }>()
-  const [busy, setBusy] = useState(false)
-  const lock = useRef(false)
-  const call = useCallback((action: string, data?: Record<string, unknown>) => request(action, { shop, ...data }), [shop])
-  async function run(work: () => Promise<void>) {
-    if (lock.current) return
-    lock.current = true; setFeedback(undefined); setBusy(true)
-    try { await work() } catch (cause) { setFeedback({ error: true, text: message(cause) }) }
-    finally { lock.current = false; setBusy(false) }
-  }
-  const report = (text: string) => setFeedback({ error: false, text })
-  return { call, run, busy, report, setFeedback, status: feedback && <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'form-error' : 'toast'}>{feedback.error ? null : <Check size={16} />}{feedback.text}</p> }
-}
-const ProBadge = ({ dashboard }: { dashboard: Dashboard }) => dashboard.plan.pro ? null : <span className="pill">Formule Pro</span>
-
 function Program({ dashboard, onRefresh }: { dashboard: Dashboard; onRefresh: () => void }) {
   const { shop, program } = dashboard
   const api = useManage(shop.id)
@@ -55,20 +45,8 @@ function Program({ dashboard, onRefresh }: { dashboard: Dashboard; onRefresh: ()
   const [threshold, setThreshold] = useState(program.threshold)
   const [logo, setLogo] = useState(shop.logo ?? '')
   const [progress, setProgress] = useState(0)
-  async function readLogo(file?: File) {
-    if (!file) return
-    if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 5000000) { api.setFeedback({ error: true, text: 'Sélectionnez un PNG, JPEG ou WebP de 5 Mo maximum.' }); return }
-    try {
-      const bitmap = await createImageBitmap(file)
-      try {
-        const canvas = document.createElement('canvas')
-        canvas.width = 192; canvas.height = 192
-        const crop = Math.min(bitmap.width, bitmap.height)
-        canvas.getContext('2d')!.drawImage(bitmap, (bitmap.width - crop) / 2, (bitmap.height - crop) / 2, crop, crop, 0, 0, 192, 192)
-        setLogo(canvas.toDataURL('image/webp', .88))
-      } finally { bitmap.close() }
-    } catch { api.setFeedback({ error: true, text: 'Ce fichier image est illisible.' }) }
-  }
+  const [cropping, setCropping] = useState(false)
+  const logoError = useCallback((text: string) => api.setFeedback({ error: true, text }), [api.setFeedback])
   function pick(id: string) {
     const model = findTemplate(id)
     setPurchase(model.purchase); setReward(model.reward); setThreshold(model.threshold); setColor(model.color); setProgress(0)
@@ -76,6 +54,7 @@ function Program({ dashboard, onRefresh }: { dashboard: Dashboard; onRefresh: ()
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget))
+    if (cropping) return
     void api.run(async () => { await api.call('program', { ...data, purchase, color, reward, threshold, logo }); api.report('Programme enregistré. Les cycles en cours conservent leur récompense.'); onRefresh() })
   }
   return <div className="manage-grid">
@@ -86,11 +65,10 @@ function Program({ dashboard, onRefresh }: { dashboard: Dashboard; onRefresh: ()
         <label>Achats payés avant le cadeau<input type="number" min={1} max={30} value={Number.isNaN(threshold) ? '' : threshold} onChange={event => { setThreshold(event.target.valueAsNumber); setProgress(0) }} required /></label>
         <label>Récompense<input value={reward} onChange={event => setReward(event.target.value)} minLength={2} maxLength={100} required /></label>
         <label>Couleur<input type="color" value={color} onChange={event => setColor(event.target.value)} /></label>
-        <label>Logo du commerce<input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => void readLogo(event.target.files?.[0])} /></label>
-        {logo && <button type="button" className="btn outline" onClick={() => setLogo('')}>Retirer le logo</button>}
-        <label>Fuseau horaire<input name="timezone" defaultValue={shop.timezone} required /></label>
+        <LogoCrop logo={logo} onChange={setLogo} onBusy={setCropping} onError={logoError} />
+        <TimezoneSelect value={shop.timezone} />
         <label>Lien de réservation ou de commande<input name="booking" type="url" defaultValue={shop.booking_url ?? ''} placeholder="https://..." /></label>
-        <div className="sticky-actions"><button className="btn primary" disabled={api.busy}>Enregistrer le programme <ArrowRight size={16} /></button></div>
+        <div className="sticky-actions"><button className="btn primary" disabled={api.busy || cropping}>Enregistrer le programme <ArrowRight size={16} /></button></div>
       </form>
     </section>
     <section className="panel manage-panel"><div className="panel-heading"><div><h2>Aperçu de la carte</h2><p>Composition indicative pour Apple Wallet et Google Wallet.</p></div><div className="feature-icon"><Gift size={19} /></div></div>
@@ -177,14 +155,14 @@ function Partners({ shop }: { shop: Shop }) {
   const pending = list.filter(item => !item.accepted_at && !item.outgoing)
   return <div className="manage-grid"><section className="panel manage-panel stack"><div className="block-head"><h2>Échangez des clients avec vos voisins</h2><Store size={18} /></div>
     <ol className="steps-inline"><li>Envoyez votre lien au commerce voisin, ou collez le sien ci-dessous.</li><li>Le commerce accepte depuis son écran Quartier.</li><li>Chaque carte affiche l’offre de l’autre commerce.</li></ol>
-    {link && <ShareLink url={link} text="Faisons découvrir nos commerces à nos clients : voici ma page Fidélia pour un partenariat." />}
+    {link && <ShareLink url={link} text="Faisons découvrir nos commerces à nos clients : voici ma page Rudia pour un partenariat." />}
     {api.status}
     {pending.length > 0 && <div className="todo">{pending.map(item => <div className="todo-row" key={item.id}><span className="todo-icon"><Store size={17} /></span><span><strong>{item.name}</strong><small>Vous propose un partenariat</small></span><button className="btn primary small-btn" disabled={api.busy} onClick={() => void api.run(() => refresh('partner-accept', { id: item.id }))}>Accepter</button></div>)}</div>}
     {list.filter(item => item.accepted_at || item.outgoing).map(item => <div className="person-row" key={item.id}><span className="avatar"><Store size={15} /></span><div><strong>{item.name}</strong><small>{item.accepted_at ? (item.offer ? 'Offre : ' + item.offer : 'Partenaire actif') : 'En attente de sa réponse'}</small></div><button className="text-btn" disabled={api.busy} onClick={() => void api.run(() => refresh('partner-remove', { id: item.id }))}>{item.accepted_at ? 'Retirer' : 'Annuler'}</button></div>)}
     {!list.length && <Empty icon={Store} title="Aucun partenaire pour l’instant" text="Le fleuriste, la boulangerie ou le café d’à côté sont de bons premiers partenaires." />}
     {!shop.partner_offer && <p className="muted small">Pensez à définir votre propre offre pour leurs clients dans Croissance.</p>}
   </section>
-    <section className="panel manage-panel"><div className="block-head"><h2>Ajouter un partenaire</h2><UserPlus size={18} /></div><form className="stack" onSubmit={invite}><label>Lien Fidélia du commerce<input name="slug" required inputMode="url" autoComplete="off" placeholder="Collez le lien reçu" /></label><button className="btn primary" disabled={api.busy}>Proposer le partenariat <ArrowRight size={16} /></button></form>
+    <section className="panel manage-panel"><div className="block-head"><h2>Ajouter un partenaire</h2><UserPlus size={18} /></div><form className="stack" onSubmit={invite}><label>Lien Rudia du commerce<input name="slug" required inputMode="url" autoComplete="off" placeholder="Collez le lien reçu" /></label><button className="btn primary" disabled={api.busy}>Proposer le partenariat <ArrowRight size={16} /></button></form>
     <a className="text-btn" href={'/quartier/' + shop.slug} target="_blank" rel="noreferrer">Voir votre page Quartier publique <ExternalLink size={12} /></a></section></div>
 }
 
@@ -218,87 +196,9 @@ function Team({ shop, me }: { shop: string; me: string }) {
     <button className="btn primary" disabled={api.busy}>Envoyer l’invitation <ArrowRight size={16} /></button></form></section></div>
 }
 
-const segments: Record<string, string> = { all: 'Tous les porteurs de carte', near: 'À un passage du cadeau', reward: 'Cadeau disponible', absent: 'Habitués absents' }
-const channels: Record<string, string> = { wallet: 'Notification Wallet (gratuite)', email: 'E-mail', sms: 'SMS' }
-const statuses: Record<string, string> = { queued: 'en attente', sending: 'en cours', accepted: 'acceptés', delivered: 'livrés', failed: 'échoués', excluded: 'exclus', uncertain: 'à rapprocher' }
-type Quote = { count: number; credits: number; zones: Record<string, { people: number; segments: number; credits: number }>; skipped: number; sample: string; signature: string }
-type CampaignList = { campaigns: { id: string; subject: string; channel: string; segment: string; created_at: string }[]; breakdown: { campaign_id: string; state: string; total: number }[]; returns: { campaign_id: string; eligible: number; returned: number }[]; credits: number; sms: boolean; email: boolean; wallet: boolean }
-function Campaigns({ dashboard }: { dashboard: Dashboard }) {
-  const api = useManage(dashboard.shop.id)
-  const [channel, setChannel] = useState('wallet')
-  const [segment, setSegment] = useState('all')
-  const [text, setText] = useState('')
-  const [goal, setGoal] = useState('')
-  const [quote, setQuote] = useState<Quote>()
-  const [overview, setOverview] = useState<CampaignList>()
-  const confirmation = useRef<{ key: string; input: Record<string, unknown> } | null>(null)
-  const refresh = useCallback(async () => setOverview(await api.call('campaign-list')), [api.call])
-  useEffect(() => { void refresh().catch(cause => api.setFeedback({ error: true, text: message(cause) })) }, [refresh, api.setFeedback])
-  const available = channel === 'wallet' ? true : channel === 'sms' ? overview?.sms : overview?.email
-  function preview(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const input = { days: '45', ...Object.fromEntries(new FormData(event.currentTarget)), channel, segment, message: text }
-    void api.run(async () => {
-      const response = await api.call('campaign-quote', input)
-      confirmation.current = { key: crypto.randomUUID(), input: { ...input, signature: response.signature } }
-      setQuote(response)
-    })
-  }
-  function draft() {
-    if (goal.trim().length < 3) { api.setFeedback({ error: true, text: 'Décrivez l’objectif du message pour l’assistant.' }); return }
-    void api.run(async () => { setText((await api.call('ai-draft', { goal, channel, audience: segments[segment] })).text); setQuote(undefined) })
-  }
-  function send() {
-    const saved = confirmation.current
-    if (!saved) return
-    void api.run(async () => { const reply = await api.call('campaign-send', { ...saved.input, key: saved.key }); setQuote(undefined); confirmation.current = null; api.report(channel === 'wallet' ? (reply.count ?? 0) + ' carte(s) installée(s) dans un Wallet : la notification part dans les minutes qui suivent.' : 'Campagne placée dans la file d’envoi.'); await refresh() })
-  }
-  return <div className="manage-grid"><section className="panel manage-panel"><div className="panel-heading"><div><h2>Préparer un message</h2><p>{overview ? overview.credits + ' crédits SMS disponibles' : 'Choisissez votre canal et votre audience'}</p></div><div className="feature-icon"><Mail size={19} /></div></div>
-  {api.status}<form className="stack" onSubmit={preview} onChange={() => setQuote(undefined)}>
-    <label>Canal<select value={channel} onChange={event => { setChannel(event.target.value); if (event.target.value !== 'wallet' && segment === 'all') setSegment('near') }}>{Object.entries(channels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label>
-    {channel === 'wallet' && <small className="muted"><Bell size={13} /> S’affiche sur l’écran verrouillé des clients ayant ajouté la carte. Une diffusion par jour, 300 caractères maximum.</small>}
-    <label>Audience<select value={segment} onChange={event => setSegment(event.target.value)}>{Object.entries(segments).filter(([key]) => key !== 'all' || channel === 'wallet').map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label>
-    {segment === 'absent' && <label>Sans visite depuis au moins (jours)<input name="days" type="number" min={1} max={365} defaultValue={45} required /></label>}
-    <label>{channel === 'email' ? 'Objet de l’e-mail' : 'Titre interne'}<input name="subject" minLength={2} maxLength={100} required /></label>
-    <label>Message<textarea value={text} onChange={event => setText(event.target.value)} rows={4} minLength={3} maxLength={channel === 'wallet' ? 300 : 1600} required /></label>
-    <details><summary><Sparkles size={14} /> Rédiger avec l’assistant IA <ProBadge dashboard={dashboard} /></summary><div className="stack detail-form"><label>Objectif du message<input value={goal} onChange={event => setGoal(event.target.value)} maxLength={400} placeholder="Ex. remplir le mardi après-midi, nouveau menu, fêtes de fin d’année" /></label><button type="button" className="btn outline" disabled={api.busy} onClick={draft}><Sparkles size={16} /> Proposer un message</button></div></details>
-    <div className="sticky-actions"><button className="btn primary" disabled={api.busy}>Calculer et prévisualiser <ArrowRight size={16} /></button></div></form>
-  {quote && <div className="campaign-preview stack"><h3>{quote.count} destinataire{quote.count !== 1 ? 's' : ''} éligible{quote.count !== 1 ? 's' : ''}</h3>{channel === 'wallet' && <small className="muted">Seules les cartes ajoutées à Apple Wallet ou Google Wallet sont comptées.</small>}{channel === 'email' && <small className="muted">Seules les adresses confirmées par le client sont comptées.</small>}<p className="campaign-sample">{quote.sample}</p>{channel === 'sms' && <><strong>Total estimé • {quote.credits} crédits</strong>{Object.entries(quote.zones).map(([prefix, zone]) => <small key={prefix}>{prefix} · {zone.people} destinataires · {zone.segments} segments · {zone.credits} crédits</small>)}{quote.skipped > 0 && <small>{quote.skipped} numéro(s) absents ou hors zones couvertes</small>}</>}<button className="btn primary" onClick={send} disabled={api.busy || !quote.count || !available}>Confirmer l’envoi</button>{!available && <p className="muted">Le prestataire de ce canal doit être configuré.</p>}</div>}
-  </section><section className="panel manage-panel"><div className="panel-heading"><h2>Historique des campagnes</h2><button className="text-btn" onClick={() => void api.run(refresh)}>Actualiser</button></div>{overview?.campaigns.length ? overview.campaigns.map(campaign => { const cohort = overview.returns.find(row => row.campaign_id === campaign.id); return <div className="manage-item" key={campaign.id}><div><strong>{campaign.subject}</strong><small>{channels[campaign.channel] ?? campaign.channel} · {campaign.segment.startsWith('auto-') ? 'automatique · ' : ''}{new Date(campaign.created_at).toLocaleDateString('fr-FR')}</small><small>{overview.breakdown.filter(row => row.campaign_id === campaign.id).map(row => row.total + ' ' + statuses[row.state]).join(' · ')}</small>{cohort && <small>Retour à 30 jours · {cohort.returned}/{cohort.eligible}</small>}</div></div> }) : <Empty icon={Mail} title="Aucune campagne envoyée" text="Vous retrouverez ici le suivi de vos envois." />}</section></div>
-}
-
-type Automation = { kind: string; enabled: boolean; channel: string; days: number; message: string }
-const automationText: Record<string, { title: string; help: string; message: string; icon: typeof Cake }> = {
-  birthday: { title: 'Anniversaire', help: 'Le jour J : tampons offerts (réglés dans Croissance) et message.', message: 'Joyeux anniversaire ! Vos tampons cadeaux vous attendent.', icon: Cake },
-  near: { title: 'Cadeau tout proche', help: 'Dès qu’il ne manque qu’un passage, une fois par cycle.', message: 'Plus qu’un passage avant votre cadeau !', icon: Gift },
-  winback: { title: 'Vous nous manquez', help: 'Après X jours sans visite, une fois par absence.', message: 'Cela fait longtemps ! Passez nous voir cette semaine.', icon: Bell },
-}
-function Automations({ dashboard }: { dashboard: Dashboard }) {
-  const api = useManage(dashboard.shop.id)
-  const [list, setList] = useState<Automation[]>([])
-  const [runs, setRuns] = useState<{ kind: string; total: number }[]>([])
-  const [hour, setHour] = useState(10)
-  const load = useCallback(async (action = 'automations', data?: Record<string, unknown>) => { const reply = await api.call(action, data); setList(reply.automations); setRuns(reply.runs); setHour(reply.hour) }, [api.call])
-  useEffect(() => { void load().catch(cause => api.setFeedback({ error: true, text: message(cause) })) }, [load, api.setFeedback])
-  function save(kind: string, event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
-    void api.run(async () => { await load('automation-save', { kind, enabled: data.enabled === 'on', channel: data.channel, days: Number(data.days ?? 30), message: data.message }); api.report('Relance enregistrée.') })
-  }
-  return <section className="panel manage-panel stack" style={{ marginTop: 20 }}><div className="panel-heading"><div><h2>Relances automatiques</h2><p>Activez-les une fois : Fidélia s’en occupe chaque jour, sans doublon et en respectant les désinscriptions.</p></div><div className="feature-icon"><Rocket size={19} /></div></div><ProBadge dashboard={dashboard} />
-    <label className="field">Heure d’envoi des relances (fuseau du commerce)<select value={hour} disabled={api.busy} onChange={event => { const value = Number(event.target.value); void api.run(async () => { await load('automation-hour', { hour: value }); api.report('Les relances partiront chaque jour à partir de ' + value + ' h.') }) }}>{Array.from({ length: 16 }, (_, index) => index + 6).map(value => <option key={value} value={value}>{value} h</option>)}</select></label>
-    {api.status}<div className="manage-grid">{Object.entries(automationText).map(([kind, info]) => { const current = list.find(item => item.kind === kind); const Icon = info.icon; return <form key={kind + JSON.stringify(current)} className="stack campaign-preview" onSubmit={event => save(kind, event)}>
-      <strong><Icon size={16} /> {info.title}</strong><small className="muted">{info.help} · {runs.find(item => item.kind === kind)?.total ?? 0} envoi(s) sur 30 jours</small>
-      <label className="check"><input type="checkbox" name="enabled" defaultChecked={current?.enabled} /> Activer</label>
-      <label>Canal<select name="channel" defaultValue={current?.channel ?? 'wallet'}><option value="wallet">Notification Wallet (gratuite)</option><option value="email">E-mail (membres ayant accepté)</option></select></label>
-      {kind === 'winback' && <label>Après (jours sans visite)<input name="days" type="number" min={7} max={365} defaultValue={current?.days ?? 30} /></label>}
-      <label>Message<textarea name="message" rows={2} maxLength={300} minLength={3} required defaultValue={current?.message ?? info.message} /></label>
-      <button className="btn outline" disabled={api.busy}>Enregistrer</button></form> })}</div></section>
-}
-
 type BillingState = { billing: { status: string; customer: string | null; paid_until: string | null; sms_credits: number; cancel_at_period_end: boolean; plan: string } | null; config: { grace_days: number; email_quota: number; billing_required: boolean; free_members: number }; enabled: boolean; pro: boolean; smsPack?: number; plan: Dashboard['plan'] }
-function Billing({ shop }: { shop: string }) {
-  const api = useManage(shop)
+function Billing({ dashboard }: { dashboard: Dashboard }) {
+  const api = useManage(dashboard.shop.id)
   const [data, setData] = useState<BillingState>()
   useEffect(() => { void api.call('billing-status').then(setData).catch(cause => api.setFeedback({ error: true, text: message(cause) })) }, [api.call, api.setFeedback])
   function redirect(action: string, plan?: string) { void api.run(async () => { const reply = await api.call(action, plan ? { plan } : undefined); if (!reply.url) throw new Error('Paiement indisponible.'); window.location.assign(reply.url) }) }
@@ -309,6 +209,7 @@ function Billing({ shop }: { shop: string }) {
     { id: 'essentiel', title: 'Essentiel', price: '30 €', unit: 'HT / an', features: ['Membres illimités', 'Notifications Wallet gratuites', 'Campagnes e-mail et SMS', 'Statistiques de retour client'] },
     { id: 'pro', title: 'Pro', price: data?.pro ? 'Sur abonnement' : 'Bientôt', unit: '', features: ['Relances automatiques', 'Assistant IA et heures bonus', 'Caisse connectée (API)', 'Plusieurs établissements'] },
   ]
+  if (dashboard.features.launchFree) return <section className="panel manage-panel stack"><h2>Lancement gratuit</h2><p>Cartes illimitées et accès aux fonctions configurées. Les campagnes SMS sont désactivées pendant le lancement.</p></section>
   return <>{api.status}<div className="manage-grid"><section className="panel manage-panel stack"><div className="block-head"><h2>Votre formule</h2><span className={'pill' + (subscribed ? ' available' : '')}>{data?.billing ? names[data.billing.status] ?? 'En attente' : 'Sans abonnement'}</span></div>
     {data?.billing?.paid_until && <p className="muted small">{data.billing.cancel_at_period_end ? 'Accès jusqu’au ' : 'Prochaine échéance le '}{new Date(data.billing.paid_until).toLocaleDateString('fr-FR')}</p>}
     <div className="plans">{plans.map(plan => { const current = data?.plan.name === plan.id; const available = plan.id !== 'gratuit' && !subscribed && (plan.id === 'essentiel' ? data?.enabled : data?.pro); return <div className={'plan' + (current ? ' current' : '')} key={plan.id}>
@@ -323,7 +224,7 @@ function Billing({ shop }: { shop: string }) {
     <p className="muted small">Les notifications Wallet sont gratuites (une par jour). Un devis s’affiche avant chaque envoi SMS.</p>
     {data?.smsPack ? <button className="btn primary" onClick={() => redirect('billing-sms')} disabled={api.busy}>Acheter {data.smsPack} crédits SMS <ArrowRight size={16} /></button> : <p className="muted small">Les packs SMS seront disponibles une fois configurés.</p>}</section></div></>
 }
-type AdminData = { shops: { id: string; name: string; slug: string; suspended: boolean; is_demo: boolean; billing: { status: string; plan: string } | null }[]; integrations: Record<string, boolean>; health: { walletPending: number; walletRetrying: number; deliveryPending: number; deliveryUncertain: number; deliveryFailed: number } }
+type AdminData = { features: Dashboard['features']; shops: { id: string; name: string; slug: string; suspended: boolean; is_demo: boolean; billing: { status: string; plan: string } | null }[]; integrations: Record<string, boolean>; health: { walletPending: number; walletRetrying: number; deliveryPending: number; deliveryUncertain: number; deliveryFailed: number } }
 function Admin() {
   const api = useManage()
   const [admin, setAdmin] = useState<AdminData>()
@@ -336,8 +237,12 @@ function Admin() {
     void api.run(async () => { const result = await api.call('admin-create', input); api.report(result.sent ? 'Établissement créé et invitation envoyée.' : 'Établissement créé. L’invitation est disponible lors de la connexion.'); form.reset(); await reload() })
   }
   return <>{api.status}<div className="manage-grid"><section className="panel manage-panel"><div className="panel-heading"><div><h2>Établissements</h2><p>Commerces, abonnements et accès</p></div><div className="feature-icon"><Shield size={19} /></div></div>
+    {admin && <label className="check"><input type="checkbox" checked={admin.features.launchFree} disabled={api.busy} onChange={event => {
+      const launchFree = event.target.checked
+      void api.run(async () => { await api.call('admin-setting', { launchFree }); await reload() })
+    }} /> Activer le lancement gratuit</label>}
     {admin && Object.entries(admin.integrations).map(([name, enabled]) => <span key={name} className={'pill ' + (enabled ? 'available' : '')} style={{ display: 'inline-block', margin: '0 4px 5px 0' }}>{name} · {enabled ? 'configuré' : 'à configurer'}</span>)}
     {admin?.shops.length ? admin.shops.map(shop => <div className="manage-item" key={shop.id}><div><strong>{shop.name}</strong><small>{shop.is_demo ? 'Démonstration · ' : ''}{shop.suspended ? 'Suspendu' : 'Ouvert'} · {shop.billing ? shop.billing.status + ' · ' + shop.billing.plan : 'Formule gratuite'}</small></div><button className="btn outline" disabled={api.busy} onClick={() => void api.run(async () => { setAdmin(await api.call('admin-toggle', { shop: shop.id, suspend: !shop.suspended })) })}>{shop.suspended ? 'Réactiver' : 'Suspendre'}</button></div>) : <Empty icon={Shield} title="Aucun établissement à afficher" text="Créez un commerce pour inviter son gérant." />}
   {admin && <div className="manage-item"><div><strong>Files de traitement</strong><small>Wallet · {admin.health.walletPending} en attente, {admin.health.walletRetrying} en reprise</small><small>Campagnes · {admin.health.deliveryPending} en attente, {admin.health.deliveryUncertain} à rapprocher, {admin.health.deliveryFailed} échec(s) sur 24 h</small></div><button className="btn outline" onClick={() => void api.run(reload)}>Actualiser</button></div>}
-  </section><section className="panel manage-panel"><div className="panel-heading"><h2>Créer un établissement</h2></div><form className="stack" onSubmit={make}><label>Enseigne<input name="name" minLength={2} maxLength={60} required /></label><label>E-mail du premier gérant<input name="manager" type="email" required /></label><TemplateSelect /><label>Fuseau horaire<input name="timezone" defaultValue="Europe/Paris" required /></label><label className="check"><input type="checkbox" name="demo" /> Établissement fictif</label><button className="btn primary" disabled={api.busy}>Créer et inviter <ArrowRight size={16} /></button></form></section></div></>
+  </section><section className="panel manage-panel"><div className="panel-heading"><h2>Créer un établissement</h2></div><form className="stack" onSubmit={make}><label>Enseigne<input name="name" minLength={2} maxLength={60} required /></label><label>E-mail du premier gérant<input name="manager" type="email" required /></label><TemplateSelect /><TimezoneSelect /><label className="check"><input type="checkbox" name="demo" /> Établissement fictif</label><button className="btn primary" disabled={api.busy}>Créer et inviter <ArrowRight size={16} /></button></form></section></div></>
 }

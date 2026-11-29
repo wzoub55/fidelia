@@ -17,11 +17,11 @@ const prices = () => ({ essentiel: process.env.STRIPE_PRICE_ID, pro: process.env
 export const proRequired = () => Boolean(process.env.STRIPE_PRO_PRICE_ID)
 
 export async function shopPlan(shop: string): Promise<Plan> {
-  const data = await row<{ is_demo: boolean; free_members: number; plan: string | null; status: string | null; paid_until: string | null }>(
-    'select s.is_demo,s.free_members,b.plan,b.status,b.paid_until from fidelia.shops s left join fidelia.billing b on b.shop_id=s.id where s.id=$1', [shop])
+  const data = await row<{ is_demo: boolean; free_members: number; launch_free: boolean; plan: string | null; status: string | null; paid_until: string | null }>(
+    'select s.is_demo,s.free_members,fidelia_private.launch_free() as launch_free,b.plan,b.status,b.paid_until from fidelia.shops s left join fidelia.billing b on b.shop_id=s.id where s.id=$1', [shop])
   const paid = Boolean(data?.paid_until && new Date(data.paid_until) > new Date() && !['unpaid', 'incomplete', 'incomplete_expired', 'paused'].includes(data.status ?? ''))
   const name = paid ? (data?.plan === 'pro' ? 'pro' : 'essentiel') : 'gratuit'
-  return { name, pro: Boolean(data?.is_demo) || !proRequired() || name === 'pro', freeMembers: data?.free_members ?? 50 }
+  return { name, pro: Boolean(data?.is_demo || data?.launch_free) || !proRequired() || name === 'pro', freeMembers: data?.free_members ?? 50 }
 }
 export async function requirePro(shop: string) {
   if (!(await shopPlan(shop)).pro) throw new Error('Abonnement requis : cette fonction fait partie de la formule Pro.')

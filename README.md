@@ -1,10 +1,10 @@
-# Fidélia
+# Rudia
 
 Carte de fidélité Apple Wallet / Google Wallet pour commerces de proximité. Le commerçant encaisse depuis une caisse web installable (PWA, future application Capacitor). Le client s’inscrit en scannant l’affiche du commerce, sans application ni mot de passe.
 
-**Pile** : Next.js 16 (App Router, TypeScript), PostgreSQL 16 (schéma `fidelia`, accès direct via `pg`), connexion de l’équipe par lien e-mail, Stripe, Resend, Twilio, Claude (assistant IA).
+**Pile** : Next.js 16 (App Router, TypeScript), PostgreSQL 16 (schéma `fidelia`, accès direct via `pg`), connexion de l’équipe par code envoyé par e-mail, Stripe, Resend, Twilio, Claude (assistant IA).
 
-## Ce que fait Fidélia
+## Ce que fait Rudia
 
 | Domaine | Fonctions |
 | --- | --- |
@@ -15,7 +15,7 @@ Carte de fidélité Apple Wallet / Google Wallet pour commerces de proximité. L
 | Quartier | Partenariats entre commerces : chaque carte affiche les offres des voisins, page publique `/quartier/<slug>` |
 | Mesure | Deuxième visite à 45 jours, chiffre d’affaires fidèle, panier moyen, parrainages, meilleurs clients, bilan IA, vue multi-établissements |
 | Caisse connectée | `POST /api/caisse/v1/passages` avec clé d’API (SumUp, Zettle, Square, logiciel maison) |
-| Formules | Gratuit (jusqu’à 50 membres), Essentiel (30 € HT/an), Pro (automatisations, IA, heures bonus, API) |
+| Formules | Lancement gratuit sans plafond de cartes, hors SMS. Les formules payantes sont accessibles hors lancement avec Stripe configuré. |
 | Vie privée | Accords e-mail / SMS séparés et tracés, désactivation des notifications Wallet, export et suppression par le membre |
 
 ## Démarrage
@@ -30,17 +30,15 @@ Copy-Item .env.example .env
 Renseignez au minimum `DATABASE_URL`, `APP_ORIGIN`, `MEMBER_SIGNING_SECRET`, `SESSION_SECRET` et `JOBS_SECRET`. Les secrets peuvent aussi aller dans `.env.local`, prioritaire et non versionné.
 
 ```powershell
-npm.cmd run db:check
-npm.cmd run db:migrate
-npm.cmd run test:db
+npm.cmd run check:production
 npm.cmd run dev
 ```
 
-- `db:check` exécute toutes les migrations dans une transaction puis l’annule.
-- `db:migrate` applique les fichiers de `db/migrations/` non encore appliqués (table `fidelia.schema_migrations`).
-- `test:db` rejoue 22 scénarios métier sur la vraie base dans une transaction annulée : inscription, bonus, parrainage, double appui, concurrence, heures bonus, cadeau, automatisations, notifications Wallet, API caisse, cloisonnement et RGPD.
+- `check:production` utilise la base configurée et vérifie en lecture seule les migrations appliquées.
+- `db:migrate` modifie le schéma. Voir les [consignes d’exploitation](deploy/README.md) pour la bascule de production.
+- `db:check` et `test:db` exécutent des écritures dans une transaction annulée. Ils sont exclus des vérifications en lecture seule.
 
-Sans Resend, en développement, les liens de connexion et de carte s’affichent dans la console du serveur. Les adresses listées dans `FIDELIA_ADMIN_EMAILS` deviennent administratrices de la plateforme à leur connexion.
+Sans transport e-mail, en développement, les codes et liens envoyés depuis l’API peuvent s’afficher dans la console du serveur. Les adresses listées dans `FIDELIA_ADMIN_EMAILS` deviennent administratrices de la plateforme à leur connexion.
 
 ## Parcours, e-mails et notifications
 
@@ -77,7 +75,8 @@ L’application se connecte avec un seul compte PostgreSQL. Le serveur vérifie 
 
 - Le planificateur appelle `POST /api/jobs` chaque minute avec `Authorization: Bearer <JOBS_SECRET>`. La tâche lance les relances automatiques, met à jour les cartes Wallet, envoie les campagnes et les notifications aux gérants, puis purge les jetons expirés. `npm.cmd run jobs:once` lance un passage ponctuel.
 - Notifications Wallet : une diffusion manuelle par 20 heures et par commerce. Google applique ses propres limites de notification.
-- La formule gratuite couvre `shops.free_members` cartes actives (50 par défaut). Les campagnes exigent un abonnement.
+- L’administration peut activer le lancement gratuit. Les cartes sont alors sans plafond commercial et les fonctions configurées sont disponibles. Les SMS restent désactivés.
+- [Déployer et superviser Rudia](deploy/README.md).
 - Commerces fictifs : `npm.cmd run seed:demo -- --apply-demo` (variables `FIDELIA_DEMO_*`).
 
 ## API caisse connectée
@@ -95,6 +94,7 @@ Réponse : `{ "ok": true, "code": "…", "firstName": "…", "count": 4, "versio
 ## Vérifications
 
 ```powershell
+npm.cmd run lint
 npm.cmd run typecheck
 npm.cmd test
 npm.cmd run test:db

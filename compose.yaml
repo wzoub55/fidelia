@@ -1,0 +1,37 @@
+services:
+  app:
+    build: .
+    env_file: .env.production
+    restart: unless-stopped
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 4
+      start_period: 60s
+  jobs:
+    build: .
+    command: ["node", "scripts/jobs-loop.mjs"]
+    environment:
+      JOBS_ORIGIN: http://app:3000
+      JOBS_SECRET: ${JOBS_SECRET:?JOBS_SECRET requis}
+    depends_on:
+      - app
+    restart: unless-stopped
+  https:
+    image: caddy:2
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:?APP_ORIGIN requis}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - app
+    restart: unless-stopped
+volumes:
+  caddy_data:

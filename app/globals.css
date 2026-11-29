@@ -1,4 +1,14 @@
 @import '@fontsource-variable/plus-jakarta-sans';
+.staff-entry{min-height:100svh;display:grid;place-items:center;padding:24px}
+.staff-welcome{width:min(100%,580px);padding:clamp(24px,6vw,48px)}
+.staff-welcome h1{font-size:clamp(1.8rem,5vw,3rem);line-height:1.1;margin:12px 0 0}
+.staff-welcome-steps,.staff-notices{list-style:none;padding:0}
+.staff-welcome-steps li,.staff-actions,.staff-pagination{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.staff-welcome-steps li{margin:12px 0}
+.staff-pagination{justify-content:flex-end;padding:14px}
+.staff-pagination span{margin-right:auto}
+.staff-notices p{margin:4px 0}
+.staff-notices li{padding:10px 0;border-bottom:1px solid #e4dfea}
 
 :root{--bg:#f8f8fc;--surface:#fff;--ink:#211b35;--muted:#6c657d;--line:#ebe8f1;--purple:#6335d8;--purple-light:#f0eaff;--radius:19px;--shadow:0 3px 12px #291b4d05;color-scheme:light}
 *{box-sizing:border-box}
@@ -20,7 +30,9 @@ svg{flex-shrink:0}
 .brand{display:flex;align-items:center;gap:10px;color:#241735;white-space:nowrap}
 .brand img{display:block;width:35px;height:35px}
 .brand>div{font-size:27px;font-weight:850;letter-spacing:-1.8px;line-height:1}
-.brand>div>span,h1>span{color:#784be9}
+.brand .brand-wordmark,.public-header .brand-wordmark{width:auto;height:29px}
+.public-header .brand-wordmark{height:25px}
+h1>span{color:#784be9}
 .brand small{display:none;margin-top:6px;color:#847a96;font-size:8px;font-weight:800;letter-spacing:1.1px}
 .top-actions{display:flex;align-items:center;gap:10px}
 .status{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:750;color:#645972;background:#f7f4fb;border:1px solid #eee8f4;border-radius:999px;padding:6px 8px;white-space:nowrap}
@@ -419,3 +431,4 @@ summary{cursor:pointer;font-weight:750;font-size:12px}
 .switch-button i{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0003;transition:transform .2s}
 .switch-button.on{background:var(--purple)}.switch-button.on i{transform:translateX(18px)}
 .back-link{display:inline-flex;align-items:center;gap:6px;color:var(--purple);font-weight:750;font-size:14px;min-height:36px}
+.link-list .link-static{display:flex;align-items:center;gap:11px;padding:14px;font-size:14px;font-weight:600;background:#fff;border-top:1px solid var(--line);white-space:pre-line}.link-list .link-static svg{color:var(--purple);flex:none}
