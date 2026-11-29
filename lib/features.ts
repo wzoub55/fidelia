@@ -14,7 +14,7 @@ export async function features() {
   return {
     email: mailEnabled(), sms: smsEnabled() && !launch?.value, ai: assistantEnabled(), apple: wallet.apple, google: wallet.googlePublic,
     googleWalletPublic: wallet.googlePublic,
-    stripe: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID), storage: storageEnabled(),
+    stripe: !launch?.value && Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID), storage: storageEnabled(),
     launchFree: launch?.value ?? false, support: supportEmail(),
   }
 }

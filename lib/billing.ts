@@ -44,9 +44,12 @@ export async function requirePro(shop: string) {
 }
 
 export async function billingAction(shop: string, email: string, action: string, plan: 'essentiel' | 'pro' = 'essentiel') {
+  const launch = await row<{ free: boolean }>('select fidelia_private.launch_free() as free')
+  if (launch?.free && action !== 'billing-status') throw new Error('Paiement indisponible pendant le lancement gratuit.')
   const current = await row<{ customer: string | null; subscription: string | null; status: string; paid_until: string | null; sms_credits: number; cancel_at_period_end: boolean; plan: string }>('select * from fidelia.billing where shop_id=$1', [shop])
   if (action === 'billing-status') {
     const config = await row('select grace_days,email_quota,billing_required,free_members from fidelia.shops where id=$1', [shop])
+    if (launch?.free) return { prices: {}, billing: current ?? null, config, enabled: false, pro: false, plan: await shopPlan(shop) }
     return { prices: await subscriptionPrices(), billing: current ?? null, config, enabled: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID), pro: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRO_PRICE_ID), smsPack: smsPack()?.credits, plan: await shopPlan(shop) }
   }
   const stripe = stripeClient()

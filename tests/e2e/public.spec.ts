@@ -4,6 +4,14 @@ test.beforeEach(() => {
   if (!(process.env.RUDIA_E2E_URL ?? process.env.FIDELIA_E2E_URL)) throw new Error('Indiquez l’URL du serveur Rudia existant dans RUDIA_E2E_URL.')
 })
 
+test('Le tarif de lancement indique le plafond et ne propose aucun achat', async ({ page }) => {
+  await page.goto('/tarifs')
+  await expect(page.getByRole('heading', { name: 'Gratuit jusqu’à 50 clients actifs par commerce' })).toBeVisible()
+  await expect(page.getByText(/Les clients déjà inscrits continuent/)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'contactez-nous' })).toHaveAttribute('href', '/aide')
+  await expect(page.getByRole('button', { name: /souscrire|acheter|payer/i })).toHaveCount(0)
+})
+
 test('Accueil commerçant et entrée de connexion', async ({ page }) => {
   const response = await page.goto('/')
   expect(response?.headers()['content-security-policy']).toContain("'strict-dynamic'")

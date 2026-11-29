@@ -1,5 +1,6 @@
 'use client'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import Link from 'next/link'
 import { ArrowRight, Bell, Cake, Check, Clock3, CreditCard, ExternalLink, Gift, KeyRound, Mail, MapPin, QrCode, Rocket, Settings2, Shield, Sparkles, Star, Store, Ticket, UserPlus, UsersRound } from 'lucide-react'
 import { message } from './api'
 import { ProBadge, useManage } from './use-manage'
@@ -209,7 +210,7 @@ function Billing({ dashboard }: { dashboard: Dashboard }) {
     { id: 'essentiel', title: 'Essentiel', price: data?.prices?.essentiel ?? 'Tarif indisponible', unit: '', features: ['Membres illimités', 'Notifications Wallet gratuites', 'Campagnes e-mail et SMS', 'Statistiques de retour client'] },
     { id: 'pro', title: 'Pro', price: data?.prices?.pro ?? 'Bientôt', unit: '', features: ['Relances automatiques', 'Assistant IA et heures bonus', 'Caisse connectée (API)', 'Plusieurs établissements'] },
   ]
-  if (dashboard.features.launchFree) return <section className="panel manage-panel stack"><h2>Lancement gratuit</h2><p>Cartes illimitées et accès aux fonctions configurées. Les campagnes SMS sont désactivées pendant le lancement.</p></section>
+  if (dashboard.features.launchFree) return <section className="panel manage-panel stack"><h2>Votre formule gratuite</h2><strong>{dashboard.membersTotal} cartes actives · plafond de 50</strong><p>Au plafond, les nouvelles inscriptions sont suspendues. Vos clients peuvent continuer à cumuler des passages et à utiliser leurs cadeaux.</p><Link href="/aide">Contacter Rudia pour accueillir davantage de clients</Link></section>
   return <>{api.status}<div className="manage-grid"><section className="panel manage-panel stack"><div className="block-head"><h2>Votre formule</h2><span className={'pill' + (subscribed ? ' available' : '')}>{data?.billing ? names[data.billing.status] ?? 'En attente' : 'Sans abonnement'}</span></div>
     {data?.billing?.paid_until && <p className="muted small">{data.billing.cancel_at_period_end ? 'Accès jusqu’au ' : 'Prochaine échéance le '}{new Date(data.billing.paid_until).toLocaleDateString('fr-FR')}</p>}
     <div className="plans">{plans.map(plan => { const current = data?.plan.name === plan.id; const available = Boolean(data?.prices[plan.id]) && !subscribed && (plan.id === 'essentiel' ? data?.enabled : data?.pro); return <div className={'plan' + (current ? ' current' : '')} key={plan.id}>
@@ -237,10 +238,7 @@ function Admin() {
     void api.run(async () => { const result = await api.call('admin-create', input); api.report(result.sent ? 'Établissement créé et invitation envoyée.' : 'Établissement créé. L’invitation est disponible lors de la connexion.'); form.reset(); await reload() })
   }
   return <>{api.status}<div className="manage-grid"><section className="panel manage-panel"><div className="panel-heading"><div><h2>Établissements</h2><p>Commerces, abonnements et accès</p></div><div className="feature-icon"><Shield size={19} /></div></div>
-    {admin && <label className="check"><input type="checkbox" checked={admin.features.launchFree} disabled={api.busy} onChange={event => {
-      const launchFree = event.target.checked
-      void api.run(async () => { await api.call('admin-setting', { launchFree }); await reload() })
-    }} /> Activer le lancement gratuit</label>}
+    {admin && <p>Lancement gratuit · 50 cartes actives par commerce. Paiements et SMS désactivés.</p>}
     {admin && Object.entries(admin.integrations).map(([name, enabled]) => <span key={name} className={'pill ' + (enabled ? 'available' : '')} style={{ display: 'inline-block', margin: '0 4px 5px 0' }}>{name} · {enabled ? 'configuré' : 'à configurer'}</span>)}
     {admin?.shops.length ? admin.shops.map(shop => <div className="manage-item" key={shop.id}><div><strong>{shop.name}</strong><small>{shop.is_demo ? 'Démonstration · ' : ''}{shop.suspended ? 'Suspendu' : 'Ouvert'} · {shop.billing ? shop.billing.status + ' · ' + shop.billing.plan : 'Formule gratuite'}</small></div><button className="btn outline" disabled={api.busy} onClick={() => void api.run(async () => { if (!shop.suspended && !window.confirm('Suspendre « ' + shop.name + ' » ? Son équipe perdra l’accès et les inscriptions seront fermées.')) return; setAdmin(await api.call('admin-toggle', { shop: shop.id, suspend: !shop.suspended })) })}>{shop.suspended ? 'Réactiver' : 'Suspendre'}</button><button className="btn outline" disabled={api.busy || shop.suspended} onClick={() => void api.run(async () => {
       setAdmin(await api.call('admin-email-approve', { shop: shop.id, approved: !shop.email_marketing_approved }))

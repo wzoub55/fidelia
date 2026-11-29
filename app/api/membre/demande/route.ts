@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { inTransaction, rpcValue } from '@/lib/db'
-import { hash, memberCookie, memberCookieOptions, publicShop, signMember } from '@/lib/public'
+import { enrollmentFull, hash, memberCookie, memberCookieOptions, publicShop, signMember } from '@/lib/public'
 import { sendRecovery, sendWelcome } from '@/lib/members'
 
 const optional = (value: FormDataEntryValue | null) => typeof value === 'string' ? value.trim() : ''
@@ -40,6 +40,7 @@ export async function POST(request: NextRequest) {
     const recipient = hash(address.data)
     if (!(await rpcValue<boolean>('fidelia_rate', { p_key: 'enroll-recipient:' + recipient, p_limit: 5, p_seconds: 3600 }))) return redirect(back + 'error=busy')
     if (enrollment?.data) {
+      if (await enrollmentFull(shop.id)) return redirect(back + 'error=full')
       // Carte immédiate : le client l’ajoute à son Wallet devant le comptoir. L’e-mail confirme l’adresse ensuite.
       const source = optional(form.get('voisin'))
       const id = await inTransaction(async client => {
@@ -64,7 +65,7 @@ export async function POST(request: NextRequest) {
     return redirect('/carte/e-mail?commerce=' + encodeURIComponent(shop.slug))
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('Inscriptions temporairement')) return redirect(back + 'error=busy')
-    if (error instanceof Error && error.message.startsWith('Abonnement requis')) return redirect(back + 'error=full')
+    if (error instanceof Error && /^(Limite de 50 cartes actives|Abonnement requis)/.test(error.message)) return redirect(back + 'error=full')
     return redirect(back + 'error=service')
   }
 }

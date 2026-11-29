@@ -92,7 +92,7 @@ export function RudiaLanding({ launchFree, available, appleWallet, googleWallet,
             </button>
           </div>
           {!available && <p role="status" className={styles.feedback}>La connexion par e-mail est temporairement indisponible.</p>}
-          {launchFree && <p>Le lancement est gratuit, avec des cartes illimitées. Les SMS sont désactivés pendant cette période. Souscrire ensuite à une formule payante demande votre accord.</p>}
+          {launchFree && <p>Gratuit jusqu’à 50 clients actifs par commerce, sans carte bancaire. <Link href="/tarifs">Voir les conditions</Link></p>}
           {!googleWallet && <p>Sur Android, vos clients peuvent présenter leur carte dans le navigateur.</p>}
           <div className={styles.compatibility} aria-label="Disponibilité des cartes Wallet">
             <span><PlatformLogo platform="apple" /> Apple Wallet{!appleWallet && <small>Bientôt</small>}</span>

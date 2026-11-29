@@ -17,6 +17,10 @@ const shopFields = 's.id,s.name,s.slug,s.color,s.timezone,s.booking_url,s.suspen
 export const shopColumns = shopFields + ",case when s.logo is null then null else '/api/wallet/image/'||s.id||'/logo?v='||left(md5(s.logo),10) end as logo"
 const walletShopColumns = shopFields + ',s.logo'
 export const memberCookieOptions = (request: { nextUrl: { hostname: string } }) => ({ httpOnly: true, sameSite: 'lax' as const, secure: !['localhost', '127.0.0.1'].includes(request.nextUrl.hostname), path: '/', maxAge: 180 * 86400 })
+export async function enrollmentFull(shop: string) {
+  const result = await row<{ full: boolean }>('select exists(select 1 from fidelia.cards where shop_id=$1 and archived_at is null offset 49) as full', [shop])
+  return result?.full === true
+}
 export async function publicShop(slug: string) {
   if (!configured() || !/^[a-z0-9-]{2,80}$/.test(slug)) return null
   return await row<PublicShop>('select ' + shopColumns + ",(not s.is_demo and exists(select 1 from fidelia.automations a where a.shop_id=s.id and a.kind='birthday' and a.enabled) and fidelia_private.billing_allows(s.id,'campaign')) as birthday_active,to_jsonb(p) as program from fidelia.shops s join fidelia.programs p on p.shop_id=s.id and p.id=s.current_program where s.slug=$1 and not s.suspended", [slug]) ?? null

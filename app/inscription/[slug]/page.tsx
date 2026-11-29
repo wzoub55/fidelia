@@ -4,7 +4,7 @@ import Image from 'next/image'
 import { notFound } from 'next/navigation'
 import type { CSSProperties } from 'react'
 import { ChevronRight, Gift, KeyRound, ShieldCheck, Sparkles, Store } from 'lucide-react'
-import { publicShop } from '@/lib/public'
+import { enrollmentFull, publicShop } from '@/lib/public'
 import { features } from '@/lib/features'
 import { PublicLayout } from '@/components/public-layout'
 export const dynamic = 'force-dynamic'
@@ -17,6 +17,7 @@ export default async function Enroll({ params, searchParams }: { params: Promise
   if (!shop) notFound()
   const flags = await features()
   const recover = mode === 'recuperer'
+  const full = !recover && await enrollmentFull(shop.id)
   const ref = parrain && /^[a-z0-9]{8}$/.test(parrain) ? parrain : ''
   const { threshold, purchase, reward } = shop.program
   return <PublicLayout><section className="panel public-panel enroll">
@@ -28,7 +29,7 @@ export default async function Enroll({ params, searchParams }: { params: Promise
     </div>
     {expire && recover && <p className="toast" role="status">Pour protéger votre carte, son accès sur cet appareil a expiré. Recevez un nouveau lien par e-mail.</p>}
     {error && <p className="form-error" role="alert">{error === 'service' ? 'Le service est momentanément indisponible.' : error === 'busy' ? 'Votre demande n’a pas été traitée. Réessayez dans quelques minutes ou demandez de l’aide au comptoir.' : error === 'full' ? 'Ce commerce n’accepte plus de nouvelles cartes pour le moment. Demandez-lui au comptoir.' : 'Vérifiez les champs du formulaire. Le téléphone est requis pour accepter les SMS.'}</p>}
-    {recover && !flags.email ? <p className="muted">La récupération par e-mail est indisponible. Contactez le commerce.</p> : <EnrollmentForm>
+    {full ? <p role="status">Ce commerce a atteint sa limite de 50 cartes actives. Les inscriptions sont suspendues. Si vous avez déjà une carte, vous pouvez continuer à l’utiliser.</p> : recover && !flags.email ? <p className="muted">La récupération par e-mail est indisponible. Contactez le commerce.</p> : <EnrollmentForm>
       <input type="hidden" name="slug" value={slug} /><input type="hidden" name="mode" value={recover ? 'recover' : 'enroll'} /><input type="hidden" name="voisin" value={voisin && /^[a-z0-9-]{2,80}$/.test(voisin) ? voisin : ''} /><input type="hidden" name="ref" value={ref} /><input type="hidden" name="t" value={Date.now()} />
       <label className="hp" aria-hidden="true">Site web<input name="website" tabIndex={-1} autoComplete="off" /></label>
       {!recover && <label>Prénom<input name="first" autoComplete="given-name" maxLength={70} required enterKeyHint="next" /></label>}

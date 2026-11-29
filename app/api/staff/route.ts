@@ -121,11 +121,6 @@ export async function POST(request: NextRequest) {
       await rows('update fidelia.shops set color=$2,category=$3 where id=$1', [shop, model.color, model.category])
       return ok({ shop, ...(manager ? { sent: await inviteEmail(shop!, manager, 'manager') } : {}) })
     }
-    if (body.action === 'admin-setting') {
-      if (!isAdmin) return fail('Accès refusé', 403)
-      await rows("insert into fidelia.settings(key,value,updated_at) values('launch_free',$1,now()) on conflict(key) do update set value=excluded.value,updated_at=now()", [JSON.stringify(z.boolean().parse(body.launchFree))])
-      return ok({ features: await features() })
-    }
     if (['admin-list', 'admin-toggle', 'admin-email-approve', 'admin-wallet-retry'].includes(body.action)) {
       if (!isAdmin) return fail('Accès refusé', 403)
       if (body.action === 'admin-toggle') await rpc('fidelia_suspend', { p_shop: uuid.parse(body.shop), p_actor: actor, p_suspend: z.boolean().parse(body.suspend) })
