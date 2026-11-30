@@ -89,6 +89,15 @@ export async function POST(request: NextRequest) {
     if (!user) return body.action === 'bootstrap' ? ok({ state: 'guest', features: await features() }) : fail('Connectez-vous pour continuer.', 401)
     const actor = user.id
     const address = user.email
+    if (body.action === 'account-erasure') {
+      if (body.confirm !== true) return fail('Confirmez votre demande de suppression.', 422)
+      if (!mailEnabled()) return fail('Le service est temporairement indisponible. Réessayez plus tard.', 503)
+      const limit = await row<{ allowed: boolean }>('select fidelia.fidelia_rate($1,3,3600) as allowed', ['erasure:' + actor])
+      if (!limit?.allowed) return fail('Veuillez patienter une heure avant une nouvelle demande.', 429)
+      const text = 'Demande confirmée depuis la session du titulaire. Compte : ' + actor + '. Adresse vérifiée : ' + address + '. Traiter la suppression des accès et des données personnelles associées sous 30 jours, puis confirmer au titulaire.'
+      await sendEmail('contact@yuky.fr', { subject: 'Rudia — demande de suppression de compte', text, html: '<p>' + text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') + '</p>' }, 'account-erasure-' + actor + '-' + new Date().toISOString().slice(0, 10))
+      return ok({ sent: true })
+    }
     const admins = (process.env.RUDIA_ADMIN_EMAILS ?? process.env.FIDELIA_ADMIN_EMAILS ?? '').toLowerCase().split(',').map(value => value.trim()).filter(Boolean)
     const storedAdmin = Boolean(await row('select 1 from fidelia.platform_admins where user_id=$1', [actor]))
     const configuredAdmins = process.env.RUDIA_ADMIN_EMAILS ?? process.env.FIDELIA_ADMIN_EMAILS

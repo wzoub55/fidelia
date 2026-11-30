@@ -324,6 +324,7 @@ export function Console({ hasSession }: { hasSession: boolean }) {
       {access.filter(item => item.shop.id !== shop?.id).map(item => <button className="btn outline" key={item.shop.id} onClick={() => { setModal(undefined); go('caisse'); void load(item.shop.id) }}><Store size={18} /> {item.shop.name} <ChevronRight size={16} /></button>)}
       {canCreateShop && <button className="btn outline" onClick={() => show('create')}><Plus size={18} /> Créer un établissement</button>}
       {shop && <button className="btn outline" disabled={busy} onClick={() => void leave()}><X size={18} /> Quitter « {shop.name} »</button>}
+      <Link href="/suppression-compte">Supprimer mon compte Rudia</Link>
       {dashboard || state === 'admin' || state === 'choose' ? <button className="btn outline" onClick={() => void logout()}><LogOut size={18} /> Se déconnecter</button> : <button className="btn primary" onClick={() => show('login')}>Se connecter <ArrowRight size={18} /></button>}
       {errorText}
     </div></Modal>}
